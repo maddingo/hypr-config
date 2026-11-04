@@ -210,6 +210,39 @@ Noctalia plugin is a thin wrapper around `nmcli connection up uuid <uuid>`. With
 an agent registered and `password-flags = 2`, that still prompts, because NM
 allows interaction for user-initiated activations.
 
+## Lock screen widgets
+
+The 5.x lock screen is a **widget canvas**, not a fixed layout with toggles.
+`[lockscreen_widgets] enabled` must be `true` or none of it renders and you get
+Noctalia's stock lock screen instead. Note that `true` means the canvas replaces
+the stock screen entirely — it shows exactly what is in `widget_order`.
+
+Widget types come from the same factory as desktop widgets: `clock`,
+`login_box`, `media_player`, `weather`, `sysmon`, `volume`,
+`fancy_audio_visualizer`, …
+
+Sizing is **not** a font setting. Probing with `noctalia config validate`
+(unknown keys are reported as "unknown setting", which makes this quick):
+
+| Level | Accepted | Rejected |
+|---|---|---|
+| widget | `box_width`, `box_height`, `cx`, `cy`, `output`, `rotation`, `placement_*` | `width`, `height`, `scale`, `zoom` |
+| `.settings` | `format`, `color`, `show_seconds` | `font_size`, `size`, `scale`, `text_size`, `time_format`, `custom_font` |
+
+So a clock is enlarged by growing its `box_width`/`box_height` — the text scales
+to the box, exactly as `login_box` does.
+
+One entry is needed **per output**, keyed `lockscreen-<type>@<output>`. That
+means the unstable MST `DP-*` names appear here; a re-dock that renumbers them
+can leave a widget pointing at an output that no longer exists. That fragility
+is inherent to how Noctalia stores these, not something this config introduced.
+
+**Previewing does not work from a script.** `noctalia msg
+lockscreen-widgets-edit` genuinely opens a surface — it shows up in
+`hyprctl layers` as `noctalia-lockscreen-widgets-editor` — but `grim` captures
+the desktop straight through it. The bar captures fine, so this is not a general
+screencopy limitation. The only reliable check is to lock the screen.
+
 ## Monitors and workspaces
 
 **DisplayPort connector names are not stable here.** The two externals hang off
