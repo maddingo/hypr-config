@@ -74,6 +74,10 @@ hl.window_rule({ match = { class = "^(org.kde.dolphin)$" }, float = true, center
 local terminals = "^(kitty|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
 
 hl.window_rule({ match = { class = "^(firefox|zen)$" }, opacity = "1.0 override" })
+-- Note the trailing "?" on the suffix group: the actual window class is the
+-- bare "microsoft-edge", and a group without "?" silently fails to match it.
+-- That exact bug cost real time in the old .conf setup.
+hl.window_rule({ match = { class = "^([Mm]icrosoft-edge(-stable|-beta|-dev|-unstable)?)$" }, opacity = "1.0 override" })
 hl.window_rule({ match = { class = terminals }, opacity = "1.0 override" }) -- override opacity in favor of terminal settings for opacity
 hl.window_rule({ match = { class = "^(mpv|org.kde.haruna|.*plex.*|org\\.kde\\.gwenview|.*vlc.*)$" }, opacity = "1.0 override" })
 
@@ -89,7 +93,10 @@ hl.window_rule({ match = { float = true }, move = "50% 50%" })
 
 -- Float Common Modals
 local modalMatches = {
-    { title = "^(Open|Authentication Required|Add Folder to Workspace|Choose Files|Save As|Confirm to replace files|File Operation Progress)$" },
+    -- NB "Authentication [Rr]equired": nm-applet's VPN password dialog titles it
+    -- with a lowercase "required", so the capitalised-only form upstream ships
+    -- never matched it. Same shape of bug as the microsoft-edge regex.
+    { title = "^(Open|Authentication [Rr]equired|Add Folder to Workspace|Choose Files|Save As|Confirm to replace files|File Operation Progress)$" },
     { initial_title = "^(Open File)$" },
     { class = "^([Xx]dg-desktop-portal-gtk)$" },
     { title = "^(File Upload|Choose wallpaper|Library)(.*)$" },
@@ -156,11 +163,22 @@ local function place_toolbox_at_cursor(win)
     local mon_h  = mon.height / mon.scale
     local top    = math.max(mon.y, noctalia_bar_bottom()) + margin
 
+    -- Both offsets put the pointer INSIDE the popup. That is deliberate: with
+    -- the popup placed below/beside the pointer, follow_mouse = 1 hands focus
+    -- back to the window underneath on the first pixel of pointer drift, and
+    -- Toolbox ends up visible but ignoring keystrokes. x already centres on the
+    -- cursor; y must subtract, not add.
     local x = math.floor(clamp(cursor.x - win.size.x / 2, mon.x + margin, mon.x + mon_w - win.size.x - margin))
-    local y = math.floor(clamp(cursor.y + margin,         top,            mon.y + mon_h - win.size.y - margin))
+    local y = math.floor(clamp(cursor.y - margin,         top,            mon.y + mon_h - win.size.y - margin))
 
+    -- Workspace first: a pixel move does not reassign the workspace, so if the
+    -- pointer is on a different monitor than the one Toolbox opened on, the
+    -- window keeps a workspace belonging to the other monitor and gets clipped.
     hl.dispatch(hl.dsp.window.move({ window = win, workspace = mon.active_workspace.id }))
     hl.dispatch(hl.dsp.window.move({ window = win, x = x, y = y }))
+
+    -- Toolbox does not self-focus on open.
+    pcall(function() hl.dispatch(hl.dsp.focus({ window = win })) end)
 
     return { x = x, y = y }
 end
@@ -209,4 +227,47 @@ hl.window_rule({
     },
 
     no_focus = true,
+})
+
+-- Microsoft Edge renders its tooltips as real xdg toplevels with an EMPTY
+-- class and an EMPTY title (Chrome uses anchored popups, which is why Chrome
+-- behaves fine). They appear as `openwindow>>ADDR,2,,`, are roughly 52x28 to
+-- 163x28, and live a few seconds. Two separate bugs came out of that:
+--
+--  1. Window "flickering" -- tiled, each tooltip was inserted into the layout
+--     on the browser's own workspace and closed moments later, forcing two
+--     reflows in quick succession. Floating them keeps them out of the layout.
+--  2. Fullscreen dropping out immediately -- a tooltip inherited the
+--     fullscreen state ON FOCUS and destroyed it on close, so Super+F on the
+--     Outlook web app bounced straight back to windowed. `no_initial_focus`
+--     denies focus to exactly this toplevel, and no focus means no takeover.
+--     This is why misc.on_focus_under_fullscreen can stay at 1 (see misc.lua);
+--     setting it to 0 was the wrong fix and caused a separate bug where a new
+--     window opened behind a fullscreen one stayed invisible.
+--
+-- The `^$`/`^$` selector matches ANY empty-class/empty-title toplevel, not just
+-- Edge's -- keep it on its own and do not widen it. It deliberately overlaps
+-- tux's `fix-xwayland-drags` rule above, which matches the XWayland subset of
+-- the same shape; both only ever deny focus, so stacking them is harmless.
+hl.window_rule({ match = { class = "^$", title = "^$" }, tag = "+edge_tooltip" })
+hl.window_rule({
+    match             = { tag = "edge_tooltip" },
+    float             = true,
+    no_initial_focus  = true,
+    -- Hyprland 0.56.2 takes a vec2 EXPRESSION here; the old windowrulev2
+    -- `move cursor <x> <y>` keyword no longer exists. Do not combine this with
+    -- `onscreen` -- that is accepted silently and then falls back to centring,
+    -- so there is no edge clamping available alongside expressions.
+    move              = "(cursor_x+12) (cursor_y+20)",
+})
+hl.window_rule({
+    match       = { tag = "edge_tooltip" },
+    no_anim     = true,
+    no_dim      = true,
+    no_shadow   = true,
+    no_blur     = true,
+    -- `no_border`/`no_rounding`/`no_decorations` are NOT valid fields in
+    -- 0.56.2. These two are the working equivalents.
+    border_size = 0,
+    rounding    = 0,
 })

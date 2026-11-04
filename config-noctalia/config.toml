@@ -1,3 +1,13 @@
+# Noctalia shell configuration.
+#
+# CONFIG LAYERING (changed in Noctalia 5.x -- this is the trap):
+#   noctalia reads *every* *.toml in ~/.config/noctalia/ FIRST, then applies
+#   ~/.local/state/noctalia/settings.toml ON TOP as overrides. The state file is
+#   what the Settings UI writes. So if a stale state settings.toml exists, this
+#   file is silently overridden and editing it appears to do nothing.
+#   Confirm what actually took effect with:  noctalia config export merged
+#   Validate this file on its own with:      noctalia config validate <path>
+
 [bar.default]
 center = [ "clock", "notifications", "power_profile", "wallhaven" ]
 end = [
@@ -32,10 +42,14 @@ widget_order = []
 launcher_position = "start"
 show_dots = true
 
+# Blank the screens on lock. The sleep is needed because the lock surface has
+# to be up before DPMS goes off, or the unlock keystroke races the surface.
 [hooks]
 session_locked = "sh -c 'sleep 0.3 && noctalia msg dpms-off'"
 session_unlocked = "noctalia msg dpms-on"
 
+# Replaces hypridle. timeout = 0 disables the unlocked idle timer; screens only
+# blank 30s after the session is already locked.
 [idle.behavior.screen-off]
 action = "screen_off"
 enabled = true
@@ -43,7 +57,7 @@ locked_timeout = 30.0
 timeout = 0.0
 
 [location]
-address = "Randaberg, Norway"
+address = "Stavanger, Norway"
 
 [lockscreen_widgets]
 enabled = false
@@ -55,17 +69,21 @@ widget_order = [ "lockscreen-login-box@eDP-1" ]
     major_interval = 4
     visible = true
 
+    # Centred for eDP-1 at 1920x1200, scale 1 (tux's laptop panel is scale 1.6,
+    # hence its different cx/cy).
     [lockscreen_widgets.widget."lockscreen-login-box@eDP-1"]
     box_height = 70.0
     box_width = 400.0
-    cx = 640.0
-    cy = 601.0
+    cx = 960.0
+    cy = 600.0
     output = "eDP-1"
     rotation = 0.0
     type = "login_box"
 
         [lockscreen_widgets.widget."lockscreen-login-box@eDP-1".settings]
-        background_color = "surface_container"
+        # NOT "surface_container" -- that is what tux has and it is a hard
+        # validation error on 5.2.1 ("invalid color value").
+        background_color = "surface_variant"
         background_opacity = 0.88
         background_radius = 12.0
         center_password_text = false
@@ -85,7 +103,9 @@ enabled = [
 ]
 
 [shell]
-avatar_path = "/home/martin/Pictures/kopf_nobg.png"
+# tux sets avatar_path = "/home/martin/Pictures/kopf_nobg.png". That user does
+# not exist here and the file does not either, so it is left unset rather than
+# pointing at nothing.
 polkit_agent = true
 
     [shell.panel]
@@ -97,42 +117,22 @@ community_palette = "Catppuccin Frappe Blue"
 source = "wallpaper"
 wallpaper_scheme = "soft"
 
+    # Writes config-hypr/noctalia.lua (hyprland) and
+    # config-alacritty/themes/noctalia.toml (alacritty) on theme change.
     [theme.templates]
     builtin_ids = [ "alacritty", "hyprland" ]
     community_ids = [ "neovim" ]
 
+# tux's wallpapers live under /home/martin/Pictures/Wallpapers -- wrong user and
+# wrong capitalisation for this machine. The real directory here is
+# ~/Pictures/wallpapers (lowercase w), which is what the old setup's
+# ~/.config/rofi/.current_wallpaper symlinks pointed at. tux's
+# [[wallpaper.favorite]] entries are dropped: none of those files exist here.
 [wallpaper.default]
-path = "/home/martin/Pictures/Wallpapers/wallhaven-lyq5or.jpg"
+path = "/home/martingo/Pictures/wallpapers/a_group_of_wooden_posts_in_water.jpg"
 
 [wallpaper.last]
-path = "/home/martin/Pictures/Wallpapers/wallhaven-lyq5or.jpg"
-
-[wallpaper.monitors.eDP-1]
-path = "/home/martin/Pictures/Wallpapers/wallhaven-lyq5or.jpg"
-
-[[wallpaper.favorite]]
-palette_source = "wallpaper"
-path = "/home/martin/Pictures/Wallpapers/wallhaven_nkmqr1.jpg"
-theme_mode = "dark"
-wallpaper_scheme = "m3-content"
-
-[[wallpaper.favorite]]
-path = "/home/martin/Pictures/Wallpapers/wallhaven_4ldvyq.jpg"
-theme_mode = "auto"
-
-[[wallpaper.favorite]]
-path = "/home/martin/Pictures/Wallpapers/wallhaven_o559gl.jpg"
-theme_mode = "auto"
-
-[[wallpaper.favorite]]
-builtin_palette = "Ayu"
-palette_source = "builtin"
-path = "/home/martin/Pictures/Wallpapers/wallhaven-3lmqyd.jpg"
-theme_mode = "dark"
-
-[[wallpaper.favorite]]
-path = "/home/martin/Pictures/Wallpapers/wallhaven-0wz8g6.jpg"
-theme_mode = "auto"
+path = "/home/martingo/Pictures/wallpapers/a_group_of_wooden_posts_in_water.jpg"
 
 [widget.bar]
 type = "icefish/phone-connect:bar"
@@ -158,9 +158,16 @@ show_label = false
 [widget.spacer_2]
 type = "spacer"
 
+# nm-applet runs as the NetworkManager secret agent (it is the only thing here
+# that can prompt for VPN passwords -- see config-hypr/config/autostart.lua).
+# Its tray icon duplicates Noctalia's own network widget, so hide it. The id is
+# the StatusNotifierItem Id property, confirmed with:
+#   busctl --user introspect <bus> <path> | grep '\.Id'
+[widget.tray]
+hidden = [ "nm-applet" ]
+
 [widget.toggle]
 type = "maddingo/hypr-layout-switcher:toggle"
 
 [widget.wallhaven]
 type = "noctalia/wallhaven:wallhaven"
-

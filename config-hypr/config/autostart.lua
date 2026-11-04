@@ -1,10 +1,48 @@
--- Auto-start config
--- if you dont use UWSM add your auto start programs here, otherwise use XDG autostart https://wiki.archlinux.org/title/XDG_Autostart
+-- Auto-start.
+--
+-- The CachyOS machines leave this to XDG autostart because UWSM manages the
+-- session. There is no UWSM here, so everything is launched explicitly.
+--
+-- NOTE: this file is require()d BEFORE config/defaults.lua (hyprland.lua loads
+-- alphabetically), so TOOLBOX is still nil while this file executes. It
+-- resolves correctly anyway because the handler below is a closure -- globals
+-- are looked up when "hyprland.start" fires, long after the whole config has
+-- been parsed. Don't "fix" this by inlining the path.
 
-hl.on("hyprland.start", function ()
+hl.on("hyprland.start", function()
+    -- Hand the session environment to the user systemd/D-Bus instance, so
+    -- portals and anything D-Bus-activated inherit WAYLAND_DISPLAY et al.
     hl.exec_cmd("dbus-update-activation-environment --systemd --all")
+
+    -- The shell: bar, launcher, notifications, clipboard, wallpaper, lock,
+    -- idle/DPMS, polkit agent. Replaces waybar + rofi + swaync + swww +
+    -- wlogout + hypridle/hyprlock from the old setup.
     hl.exec_cmd("noctalia")
+
+    -- Secrets. Was an exec-once in the old configs/Startup_Apps.conf.
+    hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
+
+    -- NetworkManager secret agent -- the thing that pops up the password box.
+    -- Noctalia's own NM secret agent only serves 802-11-wireless-security,
+    -- 802-1x and wireguard; it does NOT serve the "vpn" setting type used by
+    -- the NM openvpn/openconnect plugins, so without this, activating a VPN
+    -- fails with "No agents were available for this request" and NOTHING
+    -- appears on screen.
+    --
+    -- This is only needed because the VPN here is set to prompt on every
+    -- attempt (password-flags = 2, NM_SETTING_SECRET_FLAG_NOT_SAVED). A VPN
+    -- with stored credentials (password-flags = 0) needs no agent at all.
+    --
+    -- Its duplicate tray icon is hidden via [widget.tray] hidden = ["nm-applet"]
+    -- in config-noctalia/config.toml -- nm-applet on Ubuntu is built with
+    -- Ayatana AppIndicator and registers a tray item even without --indicator,
+    -- so dropping the flag is NOT a way to avoid the icon.
+    hl.exec_cmd("nm-applet --indicator")
+
+    -- Lets root-owned GUI tools (gparted and friends) talk to the X server.
     hl.exec_cmd("xhost +SI:localuser:root")
-    hl.exec_cmd("$HOME/opt/jetbrains-toolbox-3.5.0.84344/bin/jetbrains-toolbox.desktop")
-    hl.exec_cmd("kdeconnectd")
+
+    -- JetBrains Toolbox. tux hardcodes a version-pinned path under ~/opt;
+    -- this one is the stable unversioned symlink used on this machine.
+    hl.exec_cmd(TOOLBOX)
 end)
