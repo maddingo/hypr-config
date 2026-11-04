@@ -68,7 +68,7 @@ hl.window_rule({
     size = "1300 800",
 })
 --]]
-hl.window_rule({ match = { class = "^(org.kde.dolphin)$" }, float = true, center = true, size = "1200 600" })
+-- hl.window_rule({ match = { class = "^(org.kde.dolphin)$" }, float = true, center = true, size = "1200 600" })
 
 -- Opacity Overrides
 local terminals = "^(kitty|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)$"
