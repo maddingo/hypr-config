@@ -1,15 +1,25 @@
-# Noctalia shell configuration.
+# Noctalia shell configuration -- the single source of truth for this machine.
 #
-# CONFIG LAYERING (changed in Noctalia 5.x -- this is the trap):
-#   noctalia reads *every* *.toml in ~/.config/noctalia/ FIRST, then applies
-#   ~/.local/state/noctalia/settings.toml ON TOP as overrides. The state file is
-#   what the Settings UI writes. So if a stale state settings.toml exists, this
-#   file is silently overridden and editing it appears to do nothing.
-#   Confirm what actually took effect with:  noctalia config export merged
-#   Validate this file on its own with:      noctalia config validate <path>
+# CONFIG LAYERING (the main trap in Noctalia 5.x):
+#   noctalia reads every *.toml in ~/.config/noctalia/ FIRST, then applies
+#   ~/.local/state/noctalia/settings.toml ON TOP as per-key overrides. The state
+#   file is what the Settings UI writes. So a key set here is silently ignored
+#   if the state file also sets it.
+#
+#   This file was generated from `noctalia config export merged` on 2026-11-04,
+#   i.e. it captures what was actually live at that point, and the state file
+#   was then moved aside so that THIS file governs.
+#
+#   IMPORTANT: changing anything in the Settings UI writes a new state file and
+#   it starts overriding again. After any UI change, either redo the migration
+#   (`noctalia config export merged > config-noctalia/config.toml` then move the
+#   state file aside) or make the same edit here instead.
+#
+#   Check what is actually in effect:  noctalia config export merged
+#   Validate this file on its own:     noctalia config validate <path>
 
 [bar.default]
-center = [ "clock", "notifications", "power_profile", "wallhaven" ]
+center = [ "date", "clock", "spacer_2", "notifications" ]
 end = [
     "media",
     "tray",
@@ -18,14 +28,11 @@ end = [
     "bluetooth",
     "volume",
     "brightness",
-    "recorder",
-    "widget",
     "battery",
     "control-center",
-    "bar",
     "session"
 ]
-start = [ "launcher", "wallpaper", "toggle", "workspaces", "spacer_2", "active_window" ]
+start = [ "launcher", "wallpaper", "workspaces", "toggle", "active_window" ]
 
 [desktop_widgets]
 schema_version = 2
@@ -42,14 +49,16 @@ widget_order = []
 launcher_position = "start"
 show_dots = true
 
-# Blank the screens on lock. The sleep is needed because the lock surface has
-# to be up before DPMS goes off, or the unlock keystroke races the surface.
+# Blank the screens on lock. The 0.3s sleep matters: the lock surface has to be
+# up before DPMS goes off, or the keystroke that wakes the screen races it.
+# Replaces the old hypridle + hyprlock chain entirely.
 [hooks]
 session_locked = "sh -c 'sleep 0.3 && noctalia msg dpms-off'"
 session_unlocked = "noctalia msg dpms-on"
 
-# Replaces hypridle. timeout = 0 disables the unlocked idle timer; screens only
-# blank 30s after the session is already locked.
+# Replaces hypridle. timeout = 0 disables the *unlocked* idle timer, so screens
+# only blank 30s after the session is already locked -- nothing turns off while
+# you are just reading.
 [idle.behavior.screen-off]
 action = "screen_off"
 enabled = true
@@ -59,57 +68,224 @@ timeout = 0.0
 [location]
 address = "Stavanger, Norway"
 
+# Lock screen login boxes, one per output this machine has ever seen (the DP-*
+# names are MST virtual outputs and are NOT stable across reboots -- see
+# CLAUDE.md -- which is why there are six of them).
+#
+# background_color must be "surface_variant". tux has "surface_container",
+# which is a HARD validation error on Noctalia 5.2.1:
+#   invalid color value "surface_container" (expected a color role token or hex)
+# Check with: noctalia config validate config-noctalia/config.toml
 [lockscreen_widgets]
 enabled = false
 schema_version = 2
-widget_order = [ "lockscreen-login-box@eDP-1" ]
+widget_order = [
+    "lockscreen-login-box@DP-10",
+    "lockscreen-login-box@DP-8",
+    "lockscreen-login-box@DP-12",
+    "lockscreen-login-box@DP-9",
+    "lockscreen-login-box@HDMI-A-1",
+    "lockscreen-login-box@eDP-1"
+]
 
     [lockscreen_widgets.grid]
     cell_size = 16
     major_interval = 4
     visible = true
 
-    # Centred for eDP-1 at 1920x1200, scale 1 (tux's laptop panel is scale 1.6,
-    # hence its different cx/cy).
-    [lockscreen_widgets.widget."lockscreen-login-box@eDP-1"]
-    box_height = 70.0
-    box_width = 400.0
-    cx = 960.0
-    cy = 600.0
-    output = "eDP-1"
+    [lockscreen_widgets.widget."lockscreen-login-box@DP-10"]
+    box_height = 196.0
+    box_width = 810.0
+    cx = 1280.0
+    cy = 1258.0
+    output = "DP-10"
+    placement_height = 1440.0
+    placement_width = 2560.0
     rotation = 0.0
     type = "login_box"
 
-        [lockscreen_widgets.widget."lockscreen-login-box@eDP-1".settings]
-        # NOT "surface_container" -- that is what tux has and it is a hard
-        # validation error on 5.2.1 ("invalid color value").
+        [lockscreen_widgets.widget."lockscreen-login-box@DP-10".settings]
         background_color = "surface_variant"
         background_opacity = 0.88
         background_radius = 12.0
         center_password_text = false
         input_opacity = 1.0
         input_radius = 6.0
+        layout = "regular"
         show_caps_lock = true
         show_keyboard_layout = true
         show_login_button = true
+        show_media = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
 
+    [lockscreen_widgets.widget."lockscreen-login-box@DP-12"]
+    box_height = 196.0
+    box_width = 810.0
+    cx = 1280.0
+    cy = 1258.0
+    output = "DP-12"
+    placement_height = 1440.0
+    placement_width = 2560.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@DP-12".settings]
+        background_color = "surface_variant"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@DP-8"]
+    box_height = 196.0
+    box_width = 810.0
+    cx = 1280.0
+    cy = 1258.0
+    output = "DP-8"
+    placement_height = 1440.0
+    placement_width = 2560.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@DP-8".settings]
+        background_color = "surface_variant"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@DP-9"]
+    box_height = 196.0
+    box_width = 810.0
+    cx = 1280.0
+    cy = 1258.0
+    output = "DP-9"
+    placement_height = 1440.0
+    placement_width = 2560.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@DP-9".settings]
+        background_color = "surface_variant"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1"]
+    box_height = 196.0
+    box_width = 810.0
+    cx = 960.0
+    cy = 898.0
+    output = "HDMI-A-1"
+    placement_height = 1080.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@HDMI-A-1".settings]
+        background_color = "surface_variant"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+    [lockscreen_widgets.widget."lockscreen-login-box@eDP-1"]
+    box_height = 196.0
+    box_width = 810.0
+    cx = 960.0
+    cy = 1018.0
+    output = "eDP-1"
+    placement_height = 1200.0
+    placement_width = 1920.0
+    rotation = 0.0
+    type = "login_box"
+
+        [lockscreen_widgets.widget."lockscreen-login-box@eDP-1".settings]
+        background_color = "surface_variant"
+        background_opacity = 0.88
+        background_radius = 12.0
+        center_password_text = false
+        input_opacity = 1.0
+        input_radius = 6.0
+        layout = "regular"
+        show_caps_lock = true
+        show_keyboard_layout = true
+        show_login_button = true
+        show_media = true
+        show_session_buttons = true
+        show_unlock_hint = true
+        show_weather = true
+
+# Plugins are fetched and enabled through the RUNNING instance
+# (`noctalia msg plugins ...`); `noctalia plugins` is author-side linting only.
+# Use ./install-noctalia-plugins.sh, which reads this exact list.
+# A plugin that is listed here but not installed shows up as an
+# "unrecognized widget type" warning from `noctalia config validate`.
 [plugins]
 enabled = [
     "noctalia/screen_recorder",
     "blackbartblues/keymap",
+    "icefish/phone-connect",
     "maddingo/hypr-layout-switcher",
-    "noctalia/wallhaven",
-    "icefish/phone-connect"
+    "noctalia/wallhaven"
 ]
 
+# polkit_agent = true replaces the three separate polkit agents the old KooL
+# setup pulled in (policykit-1-gnome, polkit-kde-agent-1, xfce-polkit) -- see
+# cleanup.md. NOTE: there is deliberately no avatar_path; tux points at
+# /home/martin/Pictures/kopf_nobg.png, which is the wrong user and a file that
+# does not exist here.
 [shell]
-# tux sets avatar_path = "/home/martin/Pictures/kopf_nobg.png". That user does
-# not exist here and the file does not either, so it is left unset rather than
-# pointing at nothing.
 polkit_agent = true
 
     [shell.panel]
     transparency_mode = "glass"
+
+    [shell.screenshot]
+    annotate = true
+    confirm_region = true
+    region_modifier = "super"
+    remember_last_region = true
+    show_cursor = true
 
 [theme]
 builtin = "Ayu"
@@ -117,21 +293,24 @@ community_palette = "Catppuccin Frappe Blue"
 source = "wallpaper"
 wallpaper_scheme = "soft"
 
-    # Writes config-hypr/noctalia.lua (hyprland) and
-    # config-alacritty/themes/noctalia.toml (alacritty) on theme change.
+    # These are what GENERATE config-hypr/noctalia.lua (hyprland) and
+    # config-alacritty/themes/noctalia.toml (alacritty) whenever the theme
+    # changes. Both of those files are generated output -- do not hand-edit
+    # them; edit the theme here instead.
     [theme.templates]
     builtin_ids = [ "alacritty", "hyprland" ]
     community_ids = [ "neovim" ]
 
-# tux's wallpapers live under /home/martin/Pictures/Wallpapers -- wrong user and
-# wrong capitalisation for this machine. The real directory here is
-# ~/Pictures/wallpapers (lowercase w), which is what the old setup's
-# ~/.config/rofi/.current_wallpaper symlinks pointed at. tux's
-# [[wallpaper.favorite]] entries are dropped: none of those files exist here.
+# Wallpapers live in ~/Pictures/wallpapers (LOWERCASE w). tux points at
+# /home/martin/Pictures/Wallpapers -- wrong user and wrong capitalisation, so
+# do not copy those paths across from the other branches.
 [wallpaper.default]
 path = "/home/martingo/Pictures/wallpapers/a_group_of_wooden_posts_in_water.jpg"
 
 [wallpaper.last]
+path = "/home/martingo/Pictures/wallpapers/a_group_of_wooden_posts_in_water.jpg"
+
+[wallpaper.monitors.eDP-1]
 path = "/home/martingo/Pictures/wallpapers/a_group_of_wooden_posts_in_water.jpg"
 
 [widget.bar]
@@ -152,21 +331,23 @@ glyph = "grid-dots"
 [widget.media]
 enabled = false
 
+# Noctalia's own network widget is OFF on purpose: nm-applet provides the
+# network tray icon here, and is additionally the NetworkManager secret agent
+# that prompts for VPN passwords (Noctalia's agent cannot do the `vpn` setting
+# type -- see CLAUDE.md). One network UI, not two.
 [widget.network]
+enabled = false
 show_label = false
+show_vpn_label = true
+
+    [widget.network.actions]
+    right = "none"
 
 [widget.spacer_2]
 type = "spacer"
 
-# nm-applet runs as the NetworkManager secret agent (it is the only thing here
-# that can prompt for VPN passwords -- see config-hypr/config/autostart.lua).
-# Its tray icon duplicates Noctalia's own network widget, so hide it. The id is
-# the StatusNotifierItem Id property, confirmed with:
-#   busctl --user introspect <bus> <path> | grep '\.Id'
-[widget.tray]
-hidden = [ "nm-applet" ]
-
 [widget.toggle]
+show_label = false
 type = "maddingo/hypr-layout-switcher:toggle"
 
 [widget.wallhaven]

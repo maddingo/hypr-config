@@ -146,19 +146,25 @@ journalctl -u NetworkManager --since '10 min ago' | grep -iE 'vpn|secret|agent'
 # secrets: failed to request VPN secrets #3: No agents were available for this request.
 ```
 
-So `config/autostart.lua` runs `nm-applet --indicator` purely as the secret
-agent, and `config-noctalia/config.toml` hides its duplicate tray icon:
+So `config/autostart.lua` runs `nm-applet --indicator`, and its tray icon is
+kept — it sits next to Noctalia's own network widget by choice.
+
+If you ever want it suppressed, Noctalia's tray widget can filter by
+StatusNotifierItem `Id`:
 
 ```toml
 [widget.tray]
 hidden = [ "nm-applet" ]
 ```
 
-The id is the StatusNotifierItem `Id` property (`nm-applet`), readable with
-`busctl --user introspect <bus> <path> | grep '\.Id'`. The TOML key is `hidden`
-— `hidden_items`/`hiddenItems` are rejected as "unknown setting". **Dropping
-`--indicator` is not a way to avoid the icon**: Ubuntu's nm-applet is built with
-Ayatana AppIndicator and registers a tray item either way (tested).
+Read the id with `busctl --user introspect <bus> <path> | grep '\.Id'`; here it
+is `nm-applet`. The TOML key is `hidden` — `hidden_items`/`hiddenItems` are
+rejected as "unknown setting". Two things learned the hard way: **dropping
+`--indicator` does not avoid the icon** (Ubuntu's nm-applet is built with
+Ayatana AppIndicator and registers a tray item either way, tested), and
+`hidden` filters at *render* time — the item stays listed in the
+StatusNotifierWatcher, so `busctl` is not a way to check whether it worked.
+Take a screenshot instead.
 
 ### `password-flags` decides whether you get prompted
 

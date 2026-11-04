@@ -19,8 +19,12 @@ hl.on("hyprland.start", function()
     -- wlogout + hypridle/hyprlock from the old setup.
     hl.exec_cmd("noctalia")
 
-    -- Secrets. Was an exec-once in the old configs/Startup_Apps.conf.
-    hl.exec_cmd("gnome-keyring-daemon --start --components=secrets")
+    -- NOTE: no gnome-keyring-daemon here. It was an exec-once in the old
+    -- configs/Startup_Apps.conf, but on this machine the enabled
+    -- gnome-keyring-daemon.service user unit already starts it ~30 minutes
+    -- before Hyprland (at login), and that process owns org.freedesktop.secrets.
+    -- Launching it from here was a verified no-op: `--start` finds the running
+    -- daemon and exits.
 
     -- NetworkManager secret agent -- the thing that pops up the password box.
     -- Noctalia's own NM secret agent only serves 802-11-wireless-security,
@@ -33,10 +37,12 @@ hl.on("hyprland.start", function()
     -- attempt (password-flags = 2, NM_SETTING_SECRET_FLAG_NOT_SAVED). A VPN
     -- with stored credentials (password-flags = 0) needs no agent at all.
     --
-    -- Its duplicate tray icon is hidden via [widget.tray] hidden = ["nm-applet"]
-    -- in config-noctalia/config.toml -- nm-applet on Ubuntu is built with
-    -- Ayatana AppIndicator and registers a tray item even without --indicator,
-    -- so dropping the flag is NOT a way to avoid the icon.
+    -- --indicator gives it an AppIndicator tray icon, which is wanted here:
+    -- it sits alongside Noctalia's own network widget. (Noctalia's
+    -- [widget.tray] "hidden" list can suppress it by StatusNotifierItem Id
+    -- -- "nm-applet" -- but we deliberately do NOT do that. Note dropping
+    -- --indicator is not a way to hide it either: Ubuntu's nm-applet is built
+    -- with Ayatana AppIndicator and registers a tray item regardless.)
     hl.exec_cmd("nm-applet --indicator")
 
     -- Lets root-owned GUI tools (gparted and friends) talk to the X server.

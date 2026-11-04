@@ -3,283 +3,208 @@
 What can be removed now that Noctalia replaces waybar, rofi, swaync, swww,
 wlogout, wallust, hypridle and hyprlock.
 
-**Nothing here has been run.** Every command is listed for you to execute when
-you are satisfied the new session works. Do the whole thing *after* a successful
-Hyprland + Noctalia login, not before — several of these are what the old
-session still depends on.
+**Nothing in the "remaining" sections has been run.** Every command is listed
+for you to execute when you choose. Do it from a working Hyprland + Noctalia
+session, not before.
 
-Verified on 2026-11-04 against this machine: Ubuntu 26.04.1 "resolute",
+Verified against this machine on **2026-11-04**: Ubuntu 26.04.1 "resolute",
 Hyprland 0.56.2, Noctalia 5.2.1.
-
-> Order matters: do §1 (session units) first, then §2–§3 (packages), then §4
-> (config dirs). §4 contains the one genuine trap.
 
 ---
 
-## 1. Session units and stray processes
+## 0. Already done — don't redo these
 
-`swaync` and `hyprsunset` are still *enabled* as user units and would keep
-starting alongside Noctalia, which provides both.
+Removed via apt (15): `rofi`, `wlogout`, `sway-notification-center`, `cava`,
+`hyprpaper`, `yad`, `pamixer`, `swappy`, `cliphist`, `hyprpicker`, `hyprsunset`,
+`hypridle`, `hyprlock`, `nwg-look`, `nwg-displays`.
 
-```sh
-systemctl --user disable --now swaync.service hyprsunset.service
-```
+Removed from `/usr/local/bin` (manual builds, ~280 MB): `waybar`, `rofi`,
+`wallust`, `awww`, `awww-daemon`, `nwg-dock-hyprland`, the `nwg-displays`
+wrapper, `pokemon-colorscripts`, **`quickshell` and `qs`**.
 
-`hypridle.service` and `hyprpaper.service` are already **masked** — leave them
-masked rather than unmasking to uninstall. (They were masked because they ship
-globally enabled via `/etc/systemd/user/*.wants/`, so a user-scope `disable`
-does not stick; masking is user-scope and survives package upgrades.)
+`~/.config/waybar` unlinked. `~/.config/hypr` and `~/.config/noctalia` are now
+symlinks into this repo.
 
-`waybar.service` is `disabled` already. Nothing to do.
+> `/usr/local/bin` still holds `core2md`, `dump_syms*`, `minidump*`, `eyaml`,
+> `tsc` and friends. Those are **unrelated development tools** — nothing to do
+> with this migration. Leave them.
 
-There is also a stray `hyprpaper` left over from an earlier session:
+## 1. Sway stack — removable now that Sway is not wanted
 
-```sh
-ps -eo pid,args | grep '[h]yprpaper'     # find it; do NOT use pkill -f here
-kill <pid>
-```
-
-## 2. Manual builds in `/usr/local` — apt does not know about these
-
-None of these came from a package, so `apt remove` will not touch them. They
-must be deleted by hand, and `rofi` and `nwg-displays` additionally **shadow**
-apt-installed copies at `/usr/bin`, so removing the local one changes which
-binary runs rather than removing the tool.
-
-| Binary | Size | Note |
-|---|---|---|
-| `/usr/local/bin/waybar` | 5.4 MB | git master build; there is no apt waybar at all |
-| `/usr/local/bin/rofi` | 1.6 MB | rofi-wayland 1.7.8; **shadows** apt `rofi 2.0.0` |
-| `/usr/local/bin/wallust` | 6.2 MB | colour generation — Noctalia does its own |
-| `/usr/local/bin/awww`, `awww-daemon` | 8.7 MB | swww fork, the old wallpaper daemon |
-| `/usr/local/bin/nwg-dock-hyprland` | 23.7 MB | + `/usr/local/share/nwg-dock-hyprland/` |
-| `/usr/local/bin/nwg-displays` | 978 B | wrapper script; **shadows** apt `nwg-displays 0.3.26` |
-| `/usr/local/bin/pokemon-colorscripts` | 59 B | → `/usr/local/opt/pokemon-colorscripts/` |
-| `/usr/local/bin/quickshell`, `qs` | 234 MB | KooL's overview only — **not** used by Noctalia 5.x, see below |
-| `/usr/local/share/rofi/themes/` | — | bundled themes from the rofi-wayland build |
+`swaybg` could not be removed earlier because `sway` depended on it. With Sway
+going too, the whole group drops. Simulated: removes exactly these three, then
+`autoremove` collects `libwlroots-0.19`, `swaybg` and `wmenu`.
 
 ```sh
-sudo rm -f /usr/local/bin/{waybar,rofi,wallust,awww,awww-daemon,nwg-dock-hyprland,nwg-displays,pokemon-colorscripts,quickshell,qs}
-sudo rm -rf /usr/local/share/nwg-dock-hyprland /usr/local/share/rofi /usr/local/opt/pokemon-colorscripts
-```
-
-Keep `/usr/local/bin/noctalia` and `/usr/local/share/noctalia/` — that is the
-new setup.
-
-**`quickshell` and `qs` are safe to remove, despite what you may read
-elsewhere.** Noctalia 5.x is a standalone C++ binary built with meson/`just`,
-not a Quickshell QML shell, and its plugins target the Luau API. Verified on
-this machine: `ldd /usr/local/bin/noctalia` shows no Quickshell linkage and the
-binary contains no `qs`/`quickshell` strings. Quickshell was used only by the
-KooL dotfiles, for their overview:
-
-```
-configs/Startup_Apps.conf:36   exec-once = qs -c overview   # Quickshell Overview
-configs/Startup_Apps.conf:62   exec-once = qs
-```
-
-Both lines went away with the `.conf` tree. (tux's `CLAUDE.md` calls Noctalia
-"a Quickshell-based shell/panel" — that was true of older Noctalia and is wrong
-for 5.x. Removing Quickshell does not affect the bar.)
-
-## 3. apt packages
-
-### 3a. Safe — verified to remove nothing else
-
-`apt-get -s remove` on exactly this list removes exactly these 15 packages and
-orphans two more (`libgtk4-layer-shell0`, `xcur2png`), which the follow-up
-`autoremove` collects.
-
-```sh
-sudo apt remove rofi wlogout sway-notification-center cava hyprpaper yad \
-  pamixer swappy cliphist hyprpicker hyprsunset hypridle hyprlock \
-  nwg-look nwg-displays
+sudo apt remove sway grimshot blueman
 sudo apt autoremove
 ```
 
-Two judgement calls in that list:
+- `grimshot` — Sway's screenshot helper; Noctalia has its own.
+- `blueman` — Noctalia's Bluetooth widget talks to `org.bluez` directly.
+  **Test a pair/connect first**, then remove.
 
-- **`cliphist`** — Noctalia has its own clipboard history (`noctalia msg
-  launcher clipboard`, bound to Super+V). Confirm that works before removing.
-- **`nwg-look` / `nwg-displays`** — GTK theming and monitor layout. Noctalia
-  does not replace `nwg-look`. `nwg-displays` should go regardless: it is the
-  tool that kept corrupting `monitors.conf`, and the layout is now hand-written
-  in `config-hypr/config/monitors.lua`.
+## 2. Polkit agents — three installed, none of them needed
 
-### 3b. Do NOT blind-remove — these have dependents
+Noctalia provides the polkit agent (`[shell] polkit_agent = true`, confirmed
+live in `noctalia config export merged`). These are all redundant:
 
-| Package | Taken down with it | Verdict |
-|---|---|---|
-| **`swaybg`** | **`sway` 1.11-3 and `grimshot`** — verified by simulation | You have a full Sway install. Removing swaybg removes Sway. Leave it. |
-| `grim`, `slurp` | ← `grimshot` | Keep. Noctalia's screenshot plugin needs them. |
-| `wl-clipboard` | ← `cliphist`, `grimshot`, `swappy` | Keep. |
-| `polkit-kde-agent-1` | ← `update-manager` (Recommends) | See §5. |
-| `thunar` | ← `thunar-archive-plugin`, `thunar-volman` | Keep — it is `FILE_MANAGER` in `config/defaults.lua`. |
-
-### 3c. Keep — general-purpose, not part of the old shell
-
-`kitty` (the terminal, 125 references in the old config), `qt5ct`/`qt6ct`/
-`qt-style-kvantum` (Qt app theming), `brightnessctl`, `playerctl`, `jq`,
-`imagemagick`, `ffmpeg`, `btop`, `nvtop`, `fastfetch`, `qalculate-gtk`,
-`blueman`, `network-manager-applet`, `xdg-desktop-portal-hyprland`.
-
-**`network-manager-applet` must stay.** It is the only thing on this machine
-that can prompt for a VPN password: Noctalia's NM secret agent serves Wi-Fi
-(`802-11-wireless-security`, `802-1x`) and `wireguard`, but not the `vpn`
-setting type used by the NM openvpn plugin. `config-hypr/config/autostart.lua`
-runs it as `nm-applet --indicator`, and its duplicate tray icon is hidden with
-`[widget.tray] hidden = [ "nm-applet" ]` in `config-noctalia/config.toml`, so it
-costs nothing visually.
-
-It would only become removable if every VPN were given stored credentials
-(`password-flags=0`) — see the VPN section in `CLAUDE.md`. The Altibox VPN is
-deliberately set to `password-flags=2` (prompt on every attempt) instead.
-
-`blueman` is still a removal candidate — Noctalia's Bluetooth widget covers it.
-
-### 3b. Do NOT blind-remove — these have dependents
-
-| Package | Taken down with it | Verdict |
-|---|---|---|
-| **`swaybg`** | **`sway` 1.11-3 and `grimshot`** — verified by simulation | You have a full Sway install. Removing swaybg removes Sway. Leave it. |
-| `grim`, `slurp` | ← `grimshot` | Keep. Noctalia's screenshot plugin needs them. |
-| `wl-clipboard` | ← `cliphist`, `grimshot`, `swappy` | Keep. |
-| `polkit-kde-agent-1` | ← `update-manager` (Recommends) | See §5. |
-| `thunar` | ← `thunar-archive-plugin`, `thunar-volman` | Keep — it is `FILE_MANAGER` in `config/defaults.lua`. |
-
-### 3c. Keep — general-purpose, not part of the old shell
-
-`kitty` (the terminal, 125 references in the old config), `qt5ct`/`qt6ct`/
-`qt-style-kvantum` (Qt app theming), `brightnessctl`, `playerctl`, `jq`,
-`imagemagick`, `ffmpeg`, `btop`, `nvtop`, `fastfetch`, `qalculate-gtk`,
-`blueman`, `network-manager-applet`, `xdg-desktop-portal-hyprland`.
-
-**`network-manager-applet` can go, with one condition.** Noctalia's network
-widget covers Wi-Fi fully (its secret agent serves `802-11-wireless-security`
-and `802-1x`) and can list and activate VPNs. What it cannot do is supply
-secrets for the `vpn` setting type used by the NM openvpn/openconnect plugins.
-
-So nm-applet is only needed if a VPN requires an interactive credential prompt.
-Give each VPN stored, agentless credentials instead — `vpn.user-name` set, and
-`password-flags=0` with the password in `vpn.secrets` — and no agent is ever
-asked. See the VPN section in `CLAUDE.md` for the exact commands and for the two
-distinct error messages involved.
+| Package | Decision |
+|---|---|
+| `policykit-1-gnome` 0.105 | **KEEP** — deliberately, see below |
+| `polkit-kde-agent-1` 4:6.6.4 | removable; a Recommends of `update-manager`, so apt will mention that |
+| `xfce-polkit` 0.3 | removable; has a generated autostart unit |
 
 ```sh
-sudo apt remove network-manager-applet     # only after every VPN connects agentless
+pkexec true          # verify Noctalia's agent prompts BEFORE removing anything
+sudo apt remove xfce-polkit polkit-kde-agent-1
 ```
 
-`blueman` is likewise a candidate — Noctalia's Bluetooth widget covers it.
+**Do the `pkexec` check first.** If Noctalia's agent is not working you would be
+left unable to authenticate for anything.
 
-### 3b. Do NOT blind-remove — these have dependents
+### Why `policykit-1-gnome` stays
 
-| Package | Taken down with it | Verdict |
-|---|---|---|
-| **`swaybg`** | **`sway` 1.11-3 and `grimshot`** — verified by simulation | You have a full Sway install. Removing swaybg removes Sway. Leave it. |
-| `grim`, `slurp` | ← `grimshot` | Keep. Noctalia's screenshot plugin needs them. |
-| `wl-clipboard` | ← `cliphist`, `grimshot`, `swappy` | Keep. |
-| `polkit-kde-agent-1` | ← `update-manager` (Recommends) | See §5. |
-| `thunar` | ← `thunar-archive-plugin`, `thunar-volman` | Keep — it is `FILE_MANAGER` in `config/defaults.lua`. |
+Kept on purpose, as insurance for falling back to a GNOME/Ubuntu session.
+`gdm3`, `gnome-shell` and `ubuntu-desktop-minimal` are all still installed here,
+so that fallback is real.
 
-### 3c. Keep — general-purpose, not part of the old shell
+Two things worth knowing about that choice:
 
-`kitty` (the terminal, 125 references in the old config), `qt5ct`/`qt6ct`/
-`qt-style-kvantum` (Qt app theming), `brightnessctl`, `playerctl`, `jq`,
-`imagemagick`, `ffmpeg`, `btop`, `nvtop`, `fastfetch`, `qalculate-gtk`,
-`blueman`, `network-manager-applet`, `xdg-desktop-portal-hyprland`.
+- It is almost certainly **not required** by GNOME — GNOME Shell ships its own
+  built-in polkit agent, so a GNOME session authenticates fine without this
+  package. (Stated from general knowledge: the agent lives in gnome-shell's
+  compiled JS resources, and I could not confirm it from the filesystem on this
+  box.) `unity-control-center`, which *is* installed, lists it as a dependency
+  alternative — that is a more concrete reason to keep it.
+- It is **inert under Hyprland**, so it costs nothing here. Its
+  `/etc/xdg/autostart` entry only fires via `xdg-desktop-autostart.target`,
+  which GNOME starts and this session does not:
 
-**`network-manager-applet` must stay — do not remove it.** Confirmed 2026-11-04:
-Noctalia's own NetworkManager secret agent only serves
-`802-11-wireless-security`, `802-1x` and `wireguard`. It does **not** handle the
-`vpn` setting type used by the NetworkManager openvpn/openconnect plugins, so
-with Noctalia alone an OpenVPN connection fails with
+  ```
+  xdg-desktop-autostart.target   inactive
+  app-polkit\x2dgnome-…@autostart.service   inactive
+  polkit agent processes running: 0
+  ```
 
-```
-vpn[...]: secrets: failed to request VPN secrets #3: No agents were available for this request.
-```
+  So it cannot race or conflict with Noctalia's polkit agent.
 
-and no password prompt appears at all. `nm-applet --indicator` is started from
-`config-hypr/config/autostart.lua` for exactly this reason.
-
-`blueman` is still a candidate for removal later — Noctalia's Bluetooth widget
-does cover that.
-
-## 4. Config and state directories
+## 3. Leftover files and directories
 
 ```sh
+sudo rm -rf /usr/local/share/nwg-dock-hyprland /usr/local/opt/pokemon-colorscripts
 rm -rf ~/.config/wallust ~/.config/wlogout ~/.config/swaync ~/.config/cava
-rm -rf ~/.config/quickshell      # KooL overview residue; Noctalia 5.x does not use it
-rm -rf ~/.local/share/rofi/themes
-rm  ~/.config/waybar          # a symlink into this repo; config-waybar/ is gone
+rm -rf ~/.config/quickshell          # KooL overview residue; Noctalia 5.x never used it
+rm -rf ~/.local/share/rofi ~/.cache/wallust
+rm -rf ~/.config/rofi                # see note below
 ```
 
-**The trap: `~/.config/rofi` is not just rofi themes.** It holds the wallpaper
-state the old setup used — seven `.current_wallpaper*` symlinks, one per
-monitor, pointing into `~/Pictures/wallpapers`:
+`~/.config/rofi` **was** unsafe to delete while the old setup ran, because it
+doubled as the wallpaper state store — seven `.current_wallpaper*` symlinks, one
+per monitor. That no longer applies: Noctalia owns the wallpaper now
+(`[wallpaper.*]` in `config-noctalia/config.toml`) and nothing in the new config
+reads those links. The images themselves live in `~/Pictures/wallpapers` and
+must stay.
 
-```
-.current_wallpaper -> ~/Pictures/wallpapers/a_group_of_wooden_posts_in_water.jpg
-.current_wallpaper_DP-8 / _DP-9 / _DP-10 / _DP-12 / _eDP-1 / _focused
-```
+`~/.config/alacritty` is a real directory and Alacritty is not installed. Either
+install it, or link it (`./link-config.sh`) so `config-alacritty/` is used, or
+remove the directory — but it is not costing anything.
 
-Do **not** delete that directory until Noctalia is definitively driving the
-wallpaper. The images themselves live in `~/Pictures/wallpapers` and are
-referenced by `config-noctalia/config.toml` — keep them.
+## 4. Masked units and purgeable residue
 
-Also still present in the repo working tree, untracked and now unused:
+`hypridle.service` and `hyprpaper.service` are still masked from the old setup.
+Their packages are gone, so the masks are now inert; drop them if you want a
+clean `systemctl --user list-unit-files`:
 
 ```sh
-rm -rf config-hypr/wallpaper_effects config-hypr/wallust config-hypr/.initial_startup_done
-rm -rf config-waybar          # only gitignored leftovers remain after the branch switch
+systemctl --user unmask hypridle.service hyprpaper.service
 ```
 
-## 5. Polkit agents — pick one, you have three
+A `waybar.service` unit file also lingers (`disabled`) with no waybar installed.
 
-Noctalia provides a polkit agent itself (`[shell] polkit_agent = true` in
-`config-noctalia/config.toml`), which makes all of the following redundant:
+Masked on 2026-11-04 as part of this cleanup:
 
-- `polkit-kde-agent-1` 4:6.6.4 — installed; recommended by `update-manager`
-- `xfce-polkit` 0.3 — installed, with a generated autostart unit
-- a **stale** `polkit-gnome` autostart entry (`app-polkit\x2dgnome…@autostart.service`)
-  for a package that is not installed — a leftover `.desktop` file
-- `hyprpolkitagent` — **not installed**, despite 29 references in the old config
+| Unit | Why |
+|---|---|
+| `foot-server.service` + `.socket` | `TERMINAL` is kitty; this preloads a terminal you do not launch. **Masked, not disabled** — `systemctl --user disable` reported it is enabled in *global* scope and would come back at next login. It is also socket-activated, so the `.socket` has to be masked too. **Superseded by removing the `foot` package outright — see below.** |
+| `spice-vdagent.service` | SPICE guest agent; `systemd-detect-virt` reports `none`, so it has no purpose on bare metal. |
+| `pulseaudio.service` | superseded by `pipewire-pulse.service`, which is active and owns `/run/user/1001/pulse/native`. |
 
-Verify Noctalia's agent actually prompts (run something needing authentication)
-before removing the others, or you will be unable to authenticate at all.
+**Deliberately NOT masked**, because they are wanted by the fallback sessions
+(`ubuntu.desktop`, `unity.desktop`, `cinnamon*.desktop` are all installed):
+
+- `org.freedesktop.IBus.session.GNOME.service` — `WantedBy=gnome-session.target`;
+  masking it breaks input methods in a GNOME session.
+- `unity7.service`, `appmenu-gtk-module.service` — Unity is installed and has an
+  xsession entry.
+- `obex.service` — Bluetooth file transfer, used by any session.
+
+All four are already *inactive* under Hyprland, so they cost nothing as they are.
+
+### Removing `foot` itself
+
+The masks above only stop the preload server. To drop the terminal as well:
 
 ```sh
-systemctl --user list-unit-files | grep -i polkit    # see what is still generated
-sudo apt remove xfce-polkit
-# polkit-kde-agent-1 only after checking you are happy for apt to drop an
-# update-manager recommendation
+sudo apt remove foot
+systemctl --user unmask foot-server.service foot-server.socket   # masks are dangling once the unit files are gone
 ```
 
-## 6. Unrelated residue, safe to do any time
+`foot` has no installed reverse-dependencies, so this removes only `foot` plus
+`libfcft4t64`. Note that `ncurses-term` keeps providing the `foot` terminfo
+entry, which is what you want if you ever SSH *into* this box from a foot
+terminal elsewhere.
 
-Two duplicate hyprutils runtime libs — the older one is likely orphaned:
+> **Watch the `autoremove` prompt.** There are already **28 orphaned
+> KDE Frameworks / Kirigami packages** queued from earlier removals
+> (`libkf6*`, `libkirigami*`), unrelated to foot. `sudo apt autoremove` will
+> sweep those up at the same time. That is fine — just do not be alarmed that
+> removing a terminal appears to uninstall half of KDE.
+
+Config-only (`rc` state) packages — safe to purge any time:
 
 ```sh
-dpkg -l | grep libhyprutils     # 0.11.0-3 and 0.14.2-1ppa1 both present
+sudo apt purge hypridle hyprlock hyprpaper hyprsunset sway-notification-center \
+  wlogout gnome-shell-extension-desktop-icons-ng imagemagick-6-common
 ```
 
-Config-only (`rc` state) packages that can be purged independently of this
-migration:
+There are also many `rc` old kernels (`linux-image-*-oem`, `linux-modules-*`),
+unrelated to this work — `sudo apt autoremove --purge` when convenient.
 
-```sh
-sudo apt purge gnome-shell-extension-desktop-icons-ng imagemagick-6-common
-```
+## 5. Optional — freed up once `grimshot` goes
 
-(There are also many `rc`-state old kernels — `linux-image-*-oem`,
-`linux-modules-*` — unrelated to this work but worth an `apt autoremove --purge`
-at some point.)
+`grimshot` is the **only** remaining dependent of `grim`, `slurp` and
+`wl-clipboard`. Noctalia calls none of them — verified: the binary invokes only
+`xdg-open`, and does screenshots, clipboard, volume and brightness natively via
+Wayland/PipeWire.
+
+Even so, I would keep them:
+
+- `wl-clipboard` — `wl-copy`/`wl-paste` are broadly useful in terminal work.
+- `grim` / `slurp` — the `noctalia/screen_recorder` plugin is not installed yet,
+  so its dependencies are unverified.
+
+## 6. Keep — do not remove
+
+| Package | Why |
+|---|---|
+| **`network-manager-applet`** | **The VPN secret agent.** Noctalia's agent serves only `802-11-wireless-security`, `802-1x` and `wireguard` — not the `vpn` setting type. Without it, VPN activation fails with "No agents were available" and no prompt appears. Started from `config/autostart.lua`; see `CLAUDE.md`. |
+| `nm-connection-editor`, `network-manager-gnome` | editing VPN/network profiles |
+| `hyprland`, `hyprland-data`, `libhypr*`, `xdg-desktop-portal-hyprland` | the compositor |
+| `kitty` | `TERMINAL` in `config/defaults.lua` |
+| `thunar` | `FILE_MANAGER` in `config/defaults.lua` |
+| `qt5ct`, `qt6ct`, `qt-style-kvantum` | Qt application theming |
+| `brightnessctl`, `playerctl`, `pavucontrol` | general-purpose; Noctalia does not need them but they are harmless |
+| `fastfetch`, `btop`, `nvtop`, `jq`, `imagemagick`, `ffmpeg` | general tools |
+
+`libgtk-layer-shell-dev` is only needed to *build* waybar/wlogout and can go;
+the runtime `libgtk-layer-shell0` is harmless either way.
 
 ---
 
-## Deliberately not removed
+## Recoverable, not deleted
 
-- **`hyprland`, `hyprland-data`, `hyprland-guiutils`, `hyprwayland-scanner`,
-  `xdg-desktop-portal-hyprland`, `libhypr*`** — the compositor itself.
-- **`sway` / `swaybg`** — separate from this stack; see §3b.
-- **`config-waybar/` in git history** — the branch switch already removed the
-  tracked files. `style/martin.css` and `configs/TOP-martin` were hand-written;
-  they remain recoverable from the `lyse-pc` branch if you ever want them.
+The old KooL `.conf` tree, all ~150 shell scripts, `config-waybar/` (including
+the hand-written `style/martin.css` and `configs/TOP-martin`), and the
+minimal/Swiss `hyprlock.conf` all remain on the **`lyse-pc` branch**.
+`git show lyse-pc:<path>` retrieves any of them.
