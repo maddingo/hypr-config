@@ -11,9 +11,15 @@ are valid Lua/TOML for their tools.
 
 This branch (`lyse-pc-lua`) is the **lyse-pc laptop**: Ubuntu 26.04.1
 "resolute", AMD GPU (Radeon 840M/860M, `1002:1114`), Hyprland 0.56.2,
-Noctalia 5.2.1, Quickshell 0.3.2. It branches from `tux` and carries the
+Noctalia 5.2.1. It branches from `tux` and carries the
 machine-specific parts on top; `lappi` and `tux` are the CachyOS desks and share
 the same architecture.
+
+> Noctalia 5.x is **not** Quickshell-based, despite what tux's `CLAUDE.md` says.
+> It is a standalone C++ binary (meson/`just`, 536 targets) whose plugins target
+> the Luau API. `ldd` shows no Quickshell linkage and the binary holds no
+> `qs`/`quickshell` strings. Quickshell was only ever used by the KooL overview
+> (`exec-once = qs -c overview`) and can be uninstalled — see `cleanup.md`.
 
 > Earlier revisions of this file said Ubuntu 24.04. That is wrong — the box was
 > upgraded. It matters: all four Noctalia build workarounds in

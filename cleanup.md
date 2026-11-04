@@ -55,15 +55,32 @@ binary runs rather than removing the tool.
 | `/usr/local/bin/nwg-dock-hyprland` | 23.7 MB | + `/usr/local/share/nwg-dock-hyprland/` |
 | `/usr/local/bin/nwg-displays` | 978 B | wrapper script; **shadows** apt `nwg-displays 0.3.26` |
 | `/usr/local/bin/pokemon-colorscripts` | 59 B | → `/usr/local/opt/pokemon-colorscripts/` |
+| `/usr/local/bin/quickshell`, `qs` | 234 MB | KooL's overview only — **not** used by Noctalia 5.x, see below |
 | `/usr/local/share/rofi/themes/` | — | bundled themes from the rofi-wayland build |
 
 ```sh
-sudo rm -f /usr/local/bin/{waybar,rofi,wallust,awww,awww-daemon,nwg-dock-hyprland,nwg-displays,pokemon-colorscripts}
+sudo rm -f /usr/local/bin/{waybar,rofi,wallust,awww,awww-daemon,nwg-dock-hyprland,nwg-displays,pokemon-colorscripts,quickshell,qs}
 sudo rm -rf /usr/local/share/nwg-dock-hyprland /usr/local/share/rofi /usr/local/opt/pokemon-colorscripts
 ```
 
-Keep `/usr/local/bin/noctalia`, `/usr/local/bin/quickshell` and `qs`, and
-`/usr/local/share/noctalia/` — those are the new setup.
+Keep `/usr/local/bin/noctalia` and `/usr/local/share/noctalia/` — that is the
+new setup.
+
+**`quickshell` and `qs` are safe to remove, despite what you may read
+elsewhere.** Noctalia 5.x is a standalone C++ binary built with meson/`just`,
+not a Quickshell QML shell, and its plugins target the Luau API. Verified on
+this machine: `ldd /usr/local/bin/noctalia` shows no Quickshell linkage and the
+binary contains no `qs`/`quickshell` strings. Quickshell was used only by the
+KooL dotfiles, for their overview:
+
+```
+configs/Startup_Apps.conf:36   exec-once = qs -c overview   # Quickshell Overview
+configs/Startup_Apps.conf:62   exec-once = qs
+```
+
+Both lines went away with the `.conf` tree. (tux's `CLAUDE.md` calls Noctalia
+"a Quickshell-based shell/panel" — that was true of older Noctalia and is wrong
+for 5.x. Removing Quickshell does not affect the bar.)
 
 ## 3. apt packages
 
@@ -191,6 +208,7 @@ does cover that.
 
 ```sh
 rm -rf ~/.config/wallust ~/.config/wlogout ~/.config/swaync ~/.config/cava
+rm -rf ~/.config/quickshell      # KooL overview residue; Noctalia 5.x does not use it
 rm -rf ~/.local/share/rofi/themes
 rm  ~/.config/waybar          # a symlink into this repo; config-waybar/ is gone
 ```
@@ -261,7 +279,6 @@ at some point.)
 
 - **`hyprland`, `hyprland-data`, `hyprland-guiutils`, `hyprwayland-scanner`,
   `xdg-desktop-portal-hyprland`, `libhypr*`** — the compositor itself.
-- **`quickshell`** — Noctalia is built on it.
 - **`sway` / `swaybg`** — separate from this stack; see §3b.
 - **`config-waybar/` in git history** — the branch switch already removed the
   tracked files. `style/martin.css` and `configs/TOP-martin` were hand-written;
