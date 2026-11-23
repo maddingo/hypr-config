@@ -39,3 +39,27 @@ hl.env("XCURSOR_THEME",    "Bibata-Modern-Ice")
 hl.env("XCURSOR_SIZE",     "24")
 
 hl.env("GSK_RENDERER", "ngl")
+
+-- Nøytraliser gtk-nocsd for denne sesjonen.
+--
+-- libgtk-nocsd0 (avhengighet av unity-session) legger inn
+-- /usr/lib/environment.d/50-gtk-nocsd.conf, som setter
+-- LD_PRELOAD=libgtk-nocsd.so.0 for hele systemd --user-instansen. Snaps kjører
+-- mot sin egen medfølgende glibc (core20), som mangler GLIBC_2.33/2.34, så
+-- loaderen klarer ikke laste systemets libgtk-nocsd.so.0 og launcheren dør før
+-- appen starter -- f.eks. `code` (VS Code snap).
+--
+-- Tom verdi, ikke unset: hl.env kan bare sette. glibc sin loader ignorerer en
+-- tom LD_PRELOAD, så effekten er den samme.
+--
+-- Dette er trygt å gjøre sesjons-lokalt fordi Linger=no for brukeren -- systemd
+-- --user stopper ved utlogging og leser environment.d på nytt neste gang, så en
+-- Unity-sesjon får fortsatt gtk-nocsd. Og fordi autostart.lua kjører
+-- dbus-update-activation-environment fra "hyprland.start" (etter at konfigen er
+-- ferdig parset) arver også D-Bus-aktiverte apper denne, ikke bare direkte barn
+-- av Hyprland.
+--
+-- Taper vi noe? Under Hyprland praktisk talt ingenting: gtk-nocsd er et
+-- X11-triks mot GTK sine client-side decorations, og Wayland-native GTK-apper
+-- bryr seg ikke. Kun GTK-apper via XWayland kan merke det.
+hl.env("LD_PRELOAD", "")

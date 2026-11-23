@@ -205,6 +205,60 @@ hl.on("window.open", function(win)
     end, { timeout = 100, type = "repeat" })
 end)
 
+-- Window swallowing hides the terminal that spawned a GUI app and brings it
+-- back when the app exits (misc.enable_swallow / misc.swallow_regex in
+-- misc.lua). That is right for `kitty -e chrome`, and wrong when a long-running
+-- command in the terminal merely happens to spawn a browser: a Selenium run has
+-- chromedriver launch Chrome as a descendant of the terminal, so the terminal --
+-- including a live Claude Code session in it -- vanishes for the whole test run
+-- and looks like it crashed.
+--
+-- `misc.swallow_exception_regex` cannot express this. Despite the wiki's
+-- wording, it is matched against the title of the TERMINAL being swallowed, not
+-- against the app doing the swallowing. Verified on 0.56.2 by launching
+-- pavucontrol ("Volume Control") from a kitty titled SWALLOWTEST: `.*Volume.*`
+-- and `.*pavucontrol.*` both still swallowed, `.*SWALLOWTEST.*` did not, and
+-- `.*` exempts everything. A terminal running a test suite has no stable title
+-- to key on, so the exception regex is the wrong lever here.
+--
+-- Detect the automation browser instead and undo the swallow. WebDriver always
+-- adds `--enable-automation` and `--test-type=webdriver` to the browser it
+-- launches; a browser you started yourself never has them. io.* is available in
+-- Hyprland's Lua, so /proc is readable from here.
+local function is_webdriver_window(win)
+    local f = io.open("/proc/" .. tostring(win.pid) .. "/cmdline", "rb")
+    if not f then return false end
+    local cmdline = f:read("a") or ""
+    f:close()
+    return cmdline:find("--enable-automation", 1, true) ~= nil
+        or cmdline:find("--test-type=webdriver", 1, true) ~= nil
+end
+
+hl.on("window.open", function(win)
+    -- `swallowing` is already populated at window.open (checked), so this gates
+    -- the /proc read down to the rare window that actually swallowed something.
+    if not win.swallowing then return end
+    if not is_webdriver_window(win) then return end
+
+    hl.timer(function()
+        pcall(function()
+            if not win.mapped then return end
+
+            -- `toggle_swallow` takes no arguments and acts on the last focused
+            -- window; passing `window = ...` is accepted and silently does
+            -- nothing. So focus has to be moved there and put back. That is
+            -- harmless here because all three workspaces are on screen at once
+            -- (see workspaces.lua) -- it never causes a workspace switch.
+            local prev = hl.get_active_window()
+            hl.dispatch(hl.dsp.focus({ window = win }))
+            hl.dispatch(hl.dsp.window.toggle_swallow())
+            if prev and prev.address ~= win.address then
+                hl.dispatch(hl.dsp.focus({ window = prev }))
+            end
+        end)
+    end, { timeout = 150, type = "oneshot" })
+end)
+
 -- Ignore maximize requests from all apps. You'll probably like this.
 local suppressMaximizeRule = hl.window_rule({
     name  = "suppress-maximize-events",

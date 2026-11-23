@@ -491,6 +491,54 @@ Note the old `.conf` setup also carried a fix making the bare class
 That tag is a KooL construct and does not exist here; the equivalent is the
 opacity-override rule in `config/windowrules.lua`, which keeps the `?`.
 
+## Known: a terminal disappears when a Selenium test launches Chrome
+
+Symptom: a Selenium/WebDriver run started from a terminal makes that terminal vanish for
+the whole test, and come back when the browser closes. It looks like the terminal crashed.
+
+This is **window swallowing**, not a window rule and not a focus bug. `misc.enable_swallow`
+is on in `config/misc.lua`, and chromedriver launches Chrome as a *descendant of the
+terminal*, so Hyprland treats it as "terminal launched a GUI app" and hides the terminal.
+The diagnostic is one field — the terminal has `hidden: true` and the browser names it:
+
+```sh
+hyprctl clients -j | jq -r '.[] | "\(.address)\t\(.class)\thidden=\(.hidden)\tswallowing=\(.swallowing)"'
+```
+
+**`misc.swallow_exception_regex` is matched against the title of the TERMINAL being
+swallowed, not against the app doing the swallowing** — the opposite of what the wiki's
+wording suggests. Established on 0.56.2 by launching pavucontrol (title `Volume Control`)
+from a kitty titled `SWALLOWTEST`:
+
+| exception regex | swallowed? |
+|---|---|
+| `.*` | no — exempts everything |
+| `^$` | yes |
+| `^(Volume Control)$`, `.*Volume.*` | yes — the app's title is not what is matched |
+| `.*pavucontrol.*` | yes — the class is not what is matched either |
+| `.*SWALLOWTEST.*` | **no** — the terminal's title is what is matched |
+
+A terminal running a test suite has no stable title, so that lever is useless here. There
+is also no `no_swallow` **window rule** — grep `hl.meta.lua`, swallowing exists only as the
+three `misc.*` options and the `window.toggle_swallow` dispatcher.
+
+Fixed by the `is_webdriver_window` handler in `config/windowrules.lua`: on `window.open`,
+if the new window swallowed something *and* its `/proc/<pid>/cmdline` carries
+`--enable-automation` or `--test-type=webdriver`, undo the swallow. Those flags are added
+by WebDriver and never by a browser you started yourself, so ordinary swallowing is
+untouched (verified with a control launch). Three details:
+
+- **`io.*` is available in Hyprland's Lua**, so `/proc` is readable straight from the
+  config — `hyprctl eval` on `io.open("/proc/self/cmdline")` returns
+  `Hyprland --watchdog-fd 4`.
+- **`win.swallowing` is already populated at `window.open`**, so it works as the cheap gate
+  that keeps the `/proc` read off every single window open.
+- **`toggle_swallow` takes no arguments and acts on the last focused window.** Passing
+  `window = ...` is accepted and silently does nothing — the same "bad value, no error"
+  trap as the rule parser. So the handler focuses the browser, toggles, and focuses back.
+  That is safe *here* specifically because all three workspaces are on screen at once, so
+  it can never cause a workspace switch.
+
 ## Known: an app starts but its window is nowhere on screen
 
 Symptom: the process is alive, no window is visible, and nothing looks wrong. Hit while

@@ -90,11 +90,38 @@ hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(noctCall .. "brightness-down"),
 ---- UTILITIES ----
 -------------------
 
--- Screen Capture
-hl.bind(mainMod .. " + P",     hl.dsp.exec_cmd(noctCall .. "plugin:screen-toolkit colorPicker"))
-hl.bind("Print",               hl.dsp.exec_cmd(noctCall .. "plugin:screen-toolkit annotate"))
-hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(noctCall .. "plugin:screen-toolkit annotateWindow"))
-hl.bind(mainMod .. " + R",     hl.dsp.exec_cmd(noctCall .. "plugin:screen-toolkit toggle"))
+-- Screen Capture -- screenshots, annotation and recording all come from the
+-- alexander/screen-toolkit plugin.
+--
+-- The CLI form matters and is easy to get wrong: Noctalia 5.x takes
+--   noctalia msg plugin <author/id:entry> <target> <event> [payload]
+-- (same shape as the hypr-layout-switcher bind above). The shorter
+-- `plugin:screen-toolkit <event>` form these binds used until 2026-11-10 is
+-- rejected by the CLI itself with `error: unknown command`, so nothing ever
+-- reached the plugin and the entire block was silently dead. Verify a change
+-- here by running the command in a terminal -- a working one prints
+-- `ok: dispatched 1`, and the plugin logs the event to ~/.cache/noctalia/noctalia.log.
+local toolkit = noctCall .. "plugin alexander/screen-toolkit:service all "
+
+hl.bind(mainMod .. " + P",     hl.dsp.exec_cmd(toolkit .. "colorPicker"))
+hl.bind("Print",               hl.dsp.exec_cmd(toolkit .. "annotate"))
+hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(toolkit .. "annotateWindow"))
+hl.bind(mainMod .. " + R",     hl.dsp.exec_cmd(toolkit .. "toggle"))
+
+-- Screen recording. screen-toolkit picks its backend at dispatch time and
+-- falls back gpu-screen-recorder -> wl-screenrec -> wf-recorder; only
+-- wf-recorder is installed here, which is enough for both region and
+-- fullscreen (region additionally needs slurp -- also installed). The log line
+-- `screen-toolkit: recorders: <gsr>|<wl-screenrec>|<wf-recorder>` reports what
+-- it found. The official noctalia/screen_recorder plugin is enabled but inert:
+-- it only speaks gpu-screen-recorder, which Ubuntu does not package.
+--
+-- There is no record-toggle event, so stop is its own bind. Stopping opens the
+-- toolkit's result panel to save/copy/discard the clip.
+hl.bind(mainMod .. " + SHIFT + Print",   hl.dsp.exec_cmd(toolkit .. "recordMp4"))
+hl.bind(mainMod .. " + ALT + Print",     hl.dsp.exec_cmd(toolkit .. "recordFullscreenMp4"))
+hl.bind(mainMod .. " + CONTROL + Print", hl.dsp.exec_cmd(toolkit .. "recordStop"))
+
 hl.bind(mainMod .. " + B",     hl.dsp.exec_cmd(noctCall .. "panel-toggle blackbartblues/keymap:panel"))
 
 -- Theming and Wallpaper

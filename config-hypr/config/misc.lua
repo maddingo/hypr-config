@@ -4,7 +4,7 @@ hl.config({
     },
     scrolling = {
         -- Default width of new columns. 0.90 here, 0.95 on the CachyOS desks.
-        column_width = 0.90,
+        column_width = 0.95,
         focus_fit_method = 0,
     },
     misc = {
