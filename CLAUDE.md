@@ -365,6 +365,42 @@ exist**, so the rule and the live placement disagree until something moves them;
 `workspaces.lua` dispatches the moves itself. An emptied workspace is
 auto-destroyed once it loses focus.
 
+**`workspace.move` is a silent no-op on a workspace that does not exist** — it
+reports success and does nothing. That is the trap, because at boot the
+workspaces mostly do *not* exist yet, and a monitor with no workspace it may
+claim gets the next free number invented for it. Use `focus({ workspace = n })`
+to bring one into being; the rule then places it on the right monitor, verified
+on 0.56.2. `workspaces.lua` picks between the two per rule.
+
+### Incident 2026-12-07: ws4 on the far-right external at every boot
+
+Only visible at startup, and it survived for the whole session. The sequence,
+from instrumenting `apply_desk` and rebooting — none of it is in Hyprland's log,
+which records neither monitor nor workspace events at the default verbosity, and
+`print()` goes to the disabled stdout, so boot state has to be written to a file
+by hand:
+
+    10:07:39  config-parse   0 monitors -> no rules emitted at all
+    10:07:41  monitor.added  eDP-1 only -> desk "laptop-only", ws1/2/3 -> eDP-1
+    10:07:42  monitor.added  DP-8 arrives ALREADY HOLDING ws4
+    10:07:42                 desk flips to "lyse", rules correct, moves "ok"
+    10:07:42  monitor.added  DP-10 arrives -> early return, nothing retried
+
+Two defects compounding, and the second is the one that mattered:
+
+1. The first `monitor.added` fires with the laptop alone, so the laptop-only
+   `FALLBACK` is applied and claims all three workspaces for `eDP-1`. The first
+   external then arrives with nothing it may claim, and Hyprland invents ws4.
+2. The desk flip emitted the right rules but could not repair it: the re-homing
+   loop called `workspace.move` on **ws2, which had never been created**. It
+   logged success and did nothing. The early return on an unchanged desk name
+   then stopped the remaining monitors from trying again.
+
+So the fix is not "re-apply the rules" — it is to reconcile *existence* as well
+as placement, on every monitor event rather than only on a desk change. The
+first external to enumerate is the one that gets hit, which is why it was always
+the same screen.
+
 ## Hyprland 0.56.2 rule syntax
 
 **The rule parser accepts invalid values silently.** A rule that applies without

@@ -93,24 +93,79 @@ local function apply_rules(rules)
     end
 end
 
+-- Make the live placement agree with the rules.
+--
+-- `hyprctl reload` applies rules but does not re-home workspaces that already
+-- exist, so the moves have to be dispatched by hand. There are two cases, and
+-- conflating them is what used to leave a fourth workspace on an external at
+-- every boot:
+--
+--   * the workspace EXISTS -> move it to its monitor.
+--   * it does NOT exist    -> `workspace.move` is a silent no-op (it reports
+--     success and does nothing), so the monitor is left with no workspace it
+--     may claim and Hyprland invents the next free one -- ws4. Focusing the
+--     workspace creates it, and the rule then places it on the right monitor.
+--
+-- Monitors are enumerated one at a time during startup, so this runs on every
+-- monitor event, not only when the desk changes. At boot the first event sees
+-- the laptop alone, matches no desk probe and applies FALLBACK; the externals
+-- then arrive under rules that still point at eDP-1, and only a reconcile per
+-- event puts them right.
+local function reconcile(rules)
+    local existing = {}
+    local ok_ws, wss = pcall(hl.get_workspaces)
+    if ok_ws and type(wss) == "table" then
+        for _, w in ipairs(wss) do existing[tostring(w.id)] = true end
+    end
+
+    -- Creating a workspace focuses it, so remember where focus was. Only a
+    -- workspace this config owns is worth restoring: restoring a stray ws4
+    -- would recreate the very thing being cleaned up.
+    local wanted = {}
+    for _, r in ipairs(rules) do wanted[r.workspace] = true end
+
+    local restore
+    local ok_mon, mons = pcall(hl.get_monitors)
+    if ok_mon and type(mons) == "table" then
+        for _, m in ipairs(mons) do
+            if m.focused then
+                local ok_id, id = pcall(function() return m.active_workspace.id end)
+                if ok_id and id ~= nil and wanted[tostring(id)] then restore = tostring(id) end
+            end
+        end
+    end
+
+    for _, r in ipairs(rules) do
+        pcall(function()
+            if existing[r.workspace] then
+                hl.dispatch(hl.dsp.workspace.move({ workspace = r.workspace, monitor = r.monitor }))
+            else
+                hl.dispatch(hl.dsp.focus({ workspace = r.workspace }))
+            end
+        end)
+    end
+
+    -- An emptied workspace is auto-destroyed once it loses focus, so a stray
+    -- ws4 disappears of its own accord as soon as focus lands elsewhere.
+    if restore then
+        pcall(function() hl.dispatch(hl.dsp.focus({ workspace = restore })) end)
+    end
+end
+
 local function apply_desk(reason)
     local rules, name = detect_desk()
     if rules == nil then
         return false
     end
-    if name == applied_desk then
-        return true -- nothing changed; don't churn
+    -- Re-emitting identical rules is pointless churn; reconciling is not.
+    -- Returning early for the whole function here was the bug: the second and
+    -- third monitors of a desk arrive without changing the desk name, and each
+    -- of them still needs its workspace created and placed.
+    if name ~= applied_desk then
+        apply_rules(rules)
+        applied_desk = name
     end
-    apply_rules(rules)
-    applied_desk = name
-    -- `hyprctl reload` applies rules but does not re-home workspaces that
-    -- already exist, so the rule and the live placement disagree until we move
-    -- them. An emptied workspace is auto-destroyed once it loses focus.
-    for _, r in ipairs(rules) do
-        pcall(function()
-            hl.dispatch(hl.dsp.workspace.move({ workspace = r.workspace, monitor = r.monitor }))
-        end)
-    end
+    reconcile(rules)
     return true
 end
 
