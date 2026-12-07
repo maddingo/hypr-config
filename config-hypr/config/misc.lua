@@ -12,8 +12,19 @@ hl.config({
             splash = CACHYLGREEN,
         },
         middle_click_paste = false,
-        enable_swallow = true,
-        swallow_regex = "(kitty|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)",
+        -- Off because windows "disappear" unexpectedly: swallowing hides the
+        -- terminal whenever it spawns a GUI app, and from the outside that is
+        -- indistinguishable from the terminal having crashed. The Selenium case
+        -- (chromedriver's Chrome is a descendant of the terminal, so a test run
+        -- swallows it for its whole duration) was the worst of it, but it is not
+        -- specific to tests -- any app launched from a shell does it.
+        --
+        -- `is_webdriver_window` in windowrules.lua fixed only the Selenium case
+        -- and is now inert: its first line gates on `win.swallowing`, which is
+        -- never set with this off. Left in place as the fix if this goes back
+        -- to true. The regex below is kept for the same reason.
+        enable_swallow = false,
+        --swallow_regex = "(kitty|ghostty|[Kk]onsole|Alacritty|gnome-terminal|xfce[0-9]?-terminal)",
         vrr = 3,
         mouse_move_enables_dpms = true,
         key_press_enables_dpms = true,

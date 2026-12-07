@@ -33,6 +33,22 @@ local DESKS = {
         },
     },
     {
+        name  = "lyse-samsung",
+        -- Same desk as "lyse", different panels: two Samsung LS27A600U replaced
+        -- the Lenovo pair. Kept as a separate entry rather than editing the one
+        -- above so the Lenovos still work if they come back.
+        --
+        -- Beware: the serials run the OPPOSITE way round to the connectors --
+        -- 0x...626 is the MIDDLE screen (it enumerates as the higher DP-*).
+        -- See the comment in monitors.lua, which pins the positions to match.
+        probe = "LS27A600U",
+        rules = {
+            { workspace = "1", monitor = "desc:Samsung Electric Company LS27A600U H4ZT105626", layout = "scrolling", default = true }, -- middle
+            { workspace = "2", monitor = "desc:Samsung Electric Company LS27A600U H4ZT105631", layout = "dwindle",   default = true }, -- right
+            { workspace = "3", monitor = "eDP-1",                                              layout = "scrolling", default = true }, -- laptop
+        },
+    },
+    {
         name  = "home",
         -- BenQ GL2250H + the laptop.
         probe = "BenQ GL2250H",

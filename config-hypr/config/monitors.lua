@@ -43,6 +43,32 @@ hl.monitor({
     scale    = "1",
 })
 
+-- Lyse desk, Samsung pair: two Samsung LS27A600U to the right of the laptop,
+-- same geometry as the Lenovo pair above. Same model twice, so again the serial
+-- is the only disambiguator.
+--
+-- PHYSICAL ORDER IS THE REVERSE OF CONNECTOR ORDER. Verified 2026-11-23 with a
+-- labelled window on each output: left-to-right is eDP-1, 0x...626, 0x...631 --
+-- but 626 enumerates as the HIGHER DP-*. The catch-all at the bottom of this
+-- file would place them with position=auto, which orders by connector and so
+-- gets them backwards. Hence the explicit positions; do not revert to auto.
+--
+-- 75Hz is their top mode and both run it today. 2x 1440p75 at 8-bit needs
+-- ~16 Gbit/s against ~17.3 usable on a 4-lane HBR2 MST link, so there is little
+-- headroom -- if the link ever trains down, drop these to 59.95 first.
+hl.monitor({
+    output   = "desc:Samsung Electric Company LS27A600U H4ZT105626",  -- middle
+    mode     = "2560x1440@75.0",
+    position = "2194x0",
+    scale    = "1",
+})
+hl.monitor({
+    output   = "desc:Samsung Electric Company LS27A600U H4ZT105631",  -- right
+    mode     = "2560x1440@75.0",
+    position = "4754x0",
+    scale    = "1",
+})
+
 -- Home desk: BenQ over HDMI, to the LEFT of the laptop (274 - 1920 = -1646).
 -- The negative origin is deliberate -- it keeps eDP-1 at 274 so the Lyse rules
 -- above stay valid. This panel has no 1200p and no 120Hz mode; Hyprland will

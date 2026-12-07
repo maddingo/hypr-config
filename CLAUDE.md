@@ -262,10 +262,67 @@ the only disambiguator** — keep it. `eDP-1` is anchored at **`x=274`** and
 everything else is positioned around it, which is why the BenQ sits at a
 *negative* origin (`-1646` = 274 − 1920) rather than pushing the laptop right.
 
-**Do not run nwg-displays.** It only ever writes connector names, drops every
-monitor not connected at that moment, and has copied a mode the monitor cannot
-do (it once wrote the laptop's `1920x1200@120` onto the BenQ, which maxes at
-1080p60, and the screen went black). Edit the Lua by hand.
+**As of 2026-11-23 the Lyse desk is two Samsung LS27A600U, not the Lenovo
+P27h-10s.** Both panel pairs are described in `monitors.lua` and both desks are
+probed for in `workspaces.lua` (`LS27A600U` / `LEN P27h%-10`), so the Lenovos
+still work if they return. The Samsungs sit at the same origins (2194 / 4754) at
+`2560x1440@75`.
+
+**The Samsungs' physical order is the reverse of their connector order**, so
+`position = "auto"` places them backwards and pointer/window movement between
+the two screens goes the wrong way. Left-to-right the desk is `eDP-1`,
+`0x…626`, `0x…631` — but `…626` enumerates as the *higher* `DP-*`. Hence
+explicit positions for them; do not collapse those back into the catch-all.
+Connector enumeration order is not evidence of physical order anywhere — the
+way to establish it is to put a labelled window on each output:
+
+```sh
+hyprctl eval "hl.exec_cmd('kitty -o font_size=64 /path/to/mark.sh A', { workspace = '4' })"
+```
+
+**Do not run nwg-displays.** Edit the Lua by hand, or use `bin/hypr-monitors`
+(below). The reasons changed with 0.5.0, so check which version a note is about
+before trusting it:
+
+- The apt package was **0.3.26**, which has no Lua support at all and wrote
+  connector names only. That version is uninstalled (see `cleanup.md`) and is
+  what the older warnings here were about.
+- `~/Develop/nwg-displays` is upstream `nwg-piotr/nwg-displays` **master at
+  0.5.0**, which does emit `hl.monitor({…})` blocks, and honours `use-desc` —
+  `~/.config/nwg-displays/config` has it `true`, so it writes `desc:` targets.
+  **The connector-name objection no longer applies; the other two do.**
+
+What still makes it destructive here is that it **regenerates the file**:
+`save_list_to_text_file` is a plain truncating `open(path, "w")`, and the
+content is a header plus one block per *currently connected* monitor. One run
+at the Lyse desk therefore erases every comment in `monitors.lua` plus the
+blocks for the Lenovo pair and the BenQ. It also still writes a mode straight
+from its own UI with no `availableModes` check — that is how the laptop's
+`1920x1200@120` once landed on the BenQ, which maxes at 1080p60, and the screen
+went black. Git is the only backup.
+
+**`config-hypr/monitors.lua` and `config-hypr/workspaces.lua` are symlinks into
+`config/`, and they exist for exactly this tool.** nwg-displays derives its Lua
+path from `--monitors_path` by swapping `.conf` for `.lua`; the default is
+`$XDG_CONFIG_HOME/hypr/monitors.conf`, so it writes `~/.config/hypr/monitors.lua`
+— which is that symlink, pointing at the real file. (The bare
+`"~/.config/hypr/monitors.lua"` literal in its source is only the fallback for a
+`-m` not ending in `.conf`, and its `~` is never expanded, so that branch cannot
+open anything. Don't read it as the live path.) Aiming the tool at the real
+directory instead avoids the links entirely:
+
+```sh
+nwg-displays -m ~/.config/hypr/config/monitors.conf \
+             -w ~/.config/hypr/config/workspaces.conf
+```
+
+Either route also writes the `.conf` sibling, so a run leaves `monitors.conf`
+and `workspaces.conf` behind as well.
+
+`bin/hypr-monitors` is the safe alternative, written against these constraints:
+it merges into matching blocks in place rather than regenerating, so comments
+survive byte-for-byte and rules for disconnected monitors are kept, and
+`hypr-monitors check` validates every rule's mode against `availableModes`.
 
 **A dead external is usually a mode it cannot do, and the config will not tell
 you.** Hyprland accepts an unsupported mode without complaint. The authority is
@@ -493,13 +550,25 @@ opacity-override rule in `config/windowrules.lua`, which keeps the `?`.
 
 ## Known: a terminal disappears when a Selenium test launches Chrome
 
-Symptom: a Selenium/WebDriver run started from a terminal makes that terminal vanish for
-the whole test, and come back when the browser closes. It looks like the terminal crashed.
+**Settled by turning swallowing off entirely: `misc.enable_swallow = false` in
+`config/misc.lua`.** The reason is broader than the Selenium case below: windows
+"disappear" unexpectedly. A swallowed terminal is simply gone from the screen, which
+is indistinguishable from it having crashed, and it happens whenever a terminal spawns
+a GUI app — not only under a test runner. The narrow fix only ever covered WebDriver.
 
-This is **window swallowing**, not a window rule and not a focus bug. `misc.enable_swallow`
-is on in `config/misc.lua`, and chromedriver launches Chrome as a *descendant of the
-terminal*, so Hyprland treats it as "terminal launched a GUI app" and hides the terminal.
-The diagnostic is one field — the terminal has `hidden: true` and the browser names it:
+Nothing is swallowed here any more, so this symptom cannot recur and the two mechanisms
+below are no longer live. They are kept because they are the authority on how the
+feature behaves if it is ever switched back on — the exception regex does not do what
+its name suggests, and that is expensive to rediscover.
+
+Symptom was: a Selenium/WebDriver run started from a terminal makes that terminal vanish
+for the whole test, and come back when the browser closes. It looks like the terminal
+crashed.
+
+This is **window swallowing**, not a window rule and not a focus bug. With
+`misc.enable_swallow` on, chromedriver launches Chrome as a *descendant of the terminal*,
+so Hyprland treats it as "terminal launched a GUI app" and hides the terminal. The
+diagnostic is one field — the terminal has `hidden: true` and the browser names it:
 
 ```sh
 hyprctl clients -j | jq -r '.[] | "\(.address)\t\(.class)\thidden=\(.hidden)\tswallowing=\(.swallowing)"'
@@ -522,11 +591,17 @@ A terminal running a test suite has no stable title, so that lever is useless he
 is also no `no_swallow` **window rule** — grep `hl.meta.lua`, swallowing exists only as the
 three `misc.*` options and the `window.toggle_swallow` dispatcher.
 
-Fixed by the `is_webdriver_window` handler in `config/windowrules.lua`: on `window.open`,
-if the new window swallowed something *and* its `/proc/<pid>/cmdline` carries
-`--enable-automation` or `--test-type=webdriver`, undo the swallow. Those flags are added
-by WebDriver and never by a browser you started yourself, so ordinary swallowing is
-untouched (verified with a control launch). Three details:
+The original, narrower fix was the `is_webdriver_window` handler in
+`config/windowrules.lua`: on `window.open`, if the new window swallowed something *and*
+its `/proc/<pid>/cmdline` carries `--enable-automation` or `--test-type=webdriver`, undo
+the swallow. Those flags are added by WebDriver and never by a browser you started
+yourself, so ordinary swallowing stayed untouched (verified with a control launch).
+
+**That handler is still in the file but is now inert**, because its first line is
+`if not win.swallowing then return end` and with the feature off nothing ever swallows.
+It costs one field read per window open and is the whole fix again if `enable_swallow`
+goes back to `true` — which is why it was left in place rather than deleted. Three
+details, all still true of it:
 
 - **`io.*` is available in Hyprland's Lua**, so `/proc` is readable straight from the
   config — `hyprctl eval` on `io.open("/proc/self/cmdline")` returns

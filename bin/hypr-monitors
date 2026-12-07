@@ -1,0 +1,453 @@
+#!/usr/bin/env bash
+#
+# hypr-monitors - inspect, validate and persist Hyprland monitor geometry into a
+# hand-maintained Lua config, without destroying it.
+#
+# This exists because nwg-displays regenerates monitors.lua wholesale from the live
+# monitor list. That is fine for a single-desk setup and wrong for this one: it writes
+# connector names (unstable behind the MST hub), it drops rules for monitors that are
+# not connected right now (which breaks "one file covers both desks"), and it never
+# checks a mode against availableModes (which once blacked out the BenQ).
+#
+# Everything here is therefore a merge, never a regeneration. Blocks are only ever
+# edited in place; none are created, deleted or reordered, and comments are preserved
+# byte-for-byte.
+
+set -euo pipefail
+
+readonly SENT=$'\001'   # marks "this key was absent from the block"
+PROG="${0##*/}"
+
+CONFIG="${HYPR_MONITORS_CONFIG:-$HOME/.config/hypr/config/monitors.lua}"
+ASSUME_YES=0
+DRY_RUN=0
+REVERT_TIMEOUT="${HYPR_MONITORS_REVERT_TIMEOUT:-10}"
+
+RUNTMP=""
+cleanup() { [[ -n "$RUNTMP" ]] && rm -rf -- "$RUNTMP"; return 0; }
+trap cleanup EXIT
+
+die()  { printf '%s: %s\n' "$PROG" "$*" >&2; exit 1; }
+warn() { printf '%s: %s\n' "$PROG" "$*" >&2; }
+
+usage() {
+    cat <<EOF
+usage: $PROG <command> [options]
+
+commands:
+  show                     live monitors and the rule that governs each
+  check                    validate every rule's mode against availableModes
+  capture                  write live geometry into matching rules (merge-safe)
+  set <selector> k=v ...   change one monitor live, then persist it
+                           keys: mode, position, scale
+
+options:
+  -c, --config PATH   monitors.lua to operate on (default: $CONFIG)
+  -n, --dry-run       show the diff, change nothing
+  -y, --yes           do not prompt for confirmation
+  -h, --help          this text
+
+A selector is a connector name (eDP-1) or an EDID description prefix
+(desc:BNQ BenQ GL2250H). 'set' resolves it against connected monitors.
+EOF
+}
+
+# ---------------------------------------------------------------- prerequisites
+
+require_tools() {
+    local t
+    for t in hyprctl jq awk; do
+        command -v "$t" >/dev/null 2>&1 || die "required tool not found: $t"
+    done
+    [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || die "not running under Hyprland (HYPRLAND_INSTANCE_SIGNATURE unset)"
+}
+
+# Resolve through the symlink and operate on the real file. Replacing the symlink
+# itself is one of the specific things nwg-displays gets wrong here.
+resolve_config() {
+    [[ -e "$CONFIG" ]] || die "config not found: $CONFIG"
+    CONFIG="$(readlink -f -- "$CONFIG")"
+    [[ -f "$CONFIG" ]] || die "not a regular file: $CONFIG"
+    [[ -r "$CONFIG" ]] || die "not readable: $CONFIG"
+}
+
+# ------------------------------------------------------------------- awk programs
+
+read -r -d '' PARSE_AWK <<'AWK' || true
+function getval(line, key,   s) {
+    if (line !~ "^[[:space:]]*" key "[[:space:]]*=") return ""
+    s = line
+    sub("^[[:space:]]*" key "[[:space:]]*=[[:space:]]*", "", s)
+    if (substr(s, 1, 1) == "\"") { sub(/^"/, "", s); sub(/".*$/, "", s); return s }
+    sub(/[[:space:]]*,.*$/, "", s)
+    sub(/[[:space:]]*--.*$/, "", s)
+    gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
+    return s
+}
+/hl\.monitor[[:space:]]*\([[:space:]]*\{/ {
+    inblock = 1; idx++; start = NR
+    out = SENT; mode = SENT; pos = SENT; scale = SENT
+    next
+}
+inblock && /^[[:space:]]*\}\)/ {
+    printf "%d\037%d\037%d\037%s\037%s\037%s\037%s\n", idx, start, NR, out, mode, pos, scale
+    inblock = 0; next
+}
+inblock {
+    if ($0 ~ "^[[:space:]]*output[[:space:]]*=")   out   = getval($0, "output")
+    if ($0 ~ "^[[:space:]]*mode[[:space:]]*=")     mode  = getval($0, "mode")
+    if ($0 ~ "^[[:space:]]*position[[:space:]]*=") pos   = getval($0, "position")
+    if ($0 ~ "^[[:space:]]*scale[[:space:]]*=")    scale = getval($0, "scale")
+}
+AWK
+
+# Rewrites only the quoted (or bare) value of a key inside a targeted block.
+# Column alignment, trailing commas and trailing "-- comments" all survive, because
+# we splice around the value rather than rebuilding the line.
+read -r -d '' REWRITE_AWK <<'AWK' || true
+function setval(line, key, newval,   pre, s, rest) {
+    if (!match(line, "^[[:space:]]*" key "[[:space:]]*=[[:space:]]*")) return line
+    pre = substr(line, 1, RSTART + RLENGTH - 1)
+    s   = substr(line, RSTART + RLENGTH)
+    if (substr(s, 1, 1) == "\"") {
+        rest = s; sub(/^"[^"]*"/, "", rest)
+        return pre "\"" newval "\"" rest
+    }
+    rest = s; sub(/^[^,[:space:]]*/, "", rest)
+    return pre newval rest
+}
+BEGIN {
+    FS = "\t"
+    while ((getline line < EDITS) > 0) {
+        n = split(line, a, "\t")
+        if (n >= 3) ed[a[1] SUBSEP a[2]] = a[3]
+    }
+    close(EDITS)
+    nkeys = split("mode position scale", keys, " ")
+}
+/hl\.monitor[[:space:]]*\([[:space:]]*\{/ { inblock = 1; idx++; print; next }
+inblock && /^[[:space:]]*\}\)/           { inblock = 0; print; next }
+inblock {
+    for (i = 1; i <= nkeys; i++) {
+        k = keys[i]
+        if ($0 ~ "^[[:space:]]*" k "[[:space:]]*=" && ((idx SUBSEP k) in ed))
+            $0 = setval($0, k, ed[idx SUBSEP k])
+    }
+    print; next
+}
+{ print }
+AWK
+
+# ------------------------------------------------------------------- data loading
+
+blocks() { awk -v SENT="$SENT" "$PARSE_AWK" "$CONFIG"; }
+
+monitors() { hyprctl -j monitors all; }
+
+# name \t description \t WxH \t refresh \t x \t y \t scale \t availableModes(csv)
+monitors_tsv() {
+    monitors | jq -r '.[] | [
+        .name, .description,
+        "\(.width)x\(.height)", (.refreshRate|tostring),
+        (.x|tostring), (.y|tostring), (.scale|tostring),
+        (.availableModes | join(","))
+    ] | join("\u001f")'
+}
+
+# Trim trailing zeros so we emit 75 / 59.95 / 1.25 rather than 75.00 / 1.000000.
+fmt() { awk -v n="$1" -v p="${2:-2}" 'BEGIN{ s=sprintf("%.*f", p, n); if (s ~ /\./) { sub(/0+$/,"",s); sub(/\.$/,"",s) } print s }'; }
+
+# ------------------------------------------------------------------- rule matching
+
+# Most specific wins: an exact connector name beats a desc: prefix. The catch-all
+# (output = "") is never a match, so capture can never clobber it.
+# Echoes the block index, or "" when nothing matches.
+match_block() {
+    local name="$1" desc="$2" idx out rank best_idx="" best_rank=0 desc_hits=0
+    while IFS=$'\037' read -r idx _ _ out _ _ _; do
+        [[ "$out" == "$SENT" || -z "$out" ]] && continue
+        rank=0
+        if [[ "$out" == desc:* ]]; then
+            local d="${out#desc:}"
+            [[ "$desc" == "$d"* ]] && { rank=1; desc_hits=$((desc_hits+1)); }
+        elif [[ "$out" == "$name" ]]; then
+            rank=2
+        fi
+        (( rank > best_rank )) && { best_rank=$rank; best_idx=$idx; }
+    done < <(blocks)
+    if (( best_rank == 1 && desc_hits > 1 )); then
+        die "ambiguous: $desc_hits desc: rules match monitor $name ($desc) - refusing to guess"
+    fi
+    printf '%s' "$best_idx"
+}
+
+block_field() {   # block_field <idx> <1-based field no>
+    blocks | awk -F'\037' -v i="$1" -v f="$2" '$1 == i { print $f }'
+}
+
+# ------------------------------------------------------------------- mode handling
+
+# Hyprland will happily accept a mode the panel cannot do and then show nothing,
+# so every write goes through here first.
+mode_supported() {   # mode_supported <WxH@R> <availableModes csv>
+    local want="$1" avail="$2"
+    [[ "$want" == "preferred" || "$want" == "highres" || "$want" == "highrr" ]] && return 0
+    local res="${want%@*}" rr="${want#*@}"
+    [[ "$want" == *@* ]] || { [[ ",$avail," == *",$res@"* ]] && return 0 || return 1; }
+    awk -v res="$res" -v rr="$rr" -v avail="$avail" 'BEGIN{
+        n = split(avail, a, ",")
+        for (i = 1; i <= n; i++) {
+            m = a[i]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", m); sub(/Hz$/, "", m)
+            split(m, p, "@")
+            if (p[1] == res && (p[2] - rr) <= 0.5 && (rr - p[2]) <= 0.5) exit 0
+        }
+        exit 1
+    }'
+}
+
+# True when the configured mode already describes the live mode. Live reports
+# 74.99800 where the file says 75.0; without this every capture would churn.
+mode_matches_live() {   # mode_matches_live <configured> <live res> <live refresh>
+    local cfg="$1" res="$2" rr="$3"
+    [[ "$cfg" == "$SENT" || "$cfg" == "preferred" || "$cfg" == "highres" || "$cfg" == "highrr" ]] && return 0
+    [[ "$cfg" == *@* ]] || { [[ "$cfg" == "$res" ]] && return 0 || return 1; }
+    [[ "${cfg%@*}" == "$res" ]] || return 1
+    awk -v a="${cfg#*@}" -v b="$rr" 'BEGIN{ d = a - b; if (d < 0) d = -d; exit (d <= 0.5) ? 0 : 1 }'
+}
+
+num_eq() { awk -v a="$1" -v b="$2" 'BEGIN{ d = a - b; if (d < 0) d = -d; exit (d < 0.0001) ? 0 : 1 }'; }
+
+# ------------------------------------------------------------------- writing
+
+confirm() {
+    (( ASSUME_YES )) && return 0
+    local reply
+    read -r -p "Apply these changes to ${CONFIG}? [y/N] " reply </dev/tty || return 1
+    [[ "$reply" == [yY]* ]]
+}
+
+# Atomic, and only after a backup. The temp file is created alongside the target so
+# the mv cannot cross a filesystem boundary.
+write_edits() {   # write_edits <edits-file>
+    local edits="$1" tmp
+    tmp="$(mktemp "${CONFIG}.XXXXXX")"
+    if ! awk -v EDITS="$edits" "$REWRITE_AWK" "$CONFIG" > "$tmp"; then
+        rm -f -- "$tmp"; die "failed to rewrite $CONFIG"
+    fi
+
+    if diff -q -- "$CONFIG" "$tmp" >/dev/null 2>&1; then
+        rm -f -- "$tmp"
+        printf "No changes needed; %s is already up to date.\n" "${CONFIG##*/}"
+        return 0
+    fi
+
+    printf '\n'
+    diff -u --label "a/${CONFIG##*/}" --label "b/${CONFIG##*/}" -- "$CONFIG" "$tmp" || true
+    printf '\n'
+
+    if (( DRY_RUN )); then
+        rm -f -- "$tmp"
+        printf "Dry run: %s left untouched.\n" "$CONFIG"
+        return 0
+    fi
+    if ! confirm; then
+        rm -f -- "$tmp"
+        printf "Aborted; nothing written.\n"
+        return 0
+    fi
+
+    cp -p -- "$CONFIG" "${CONFIG}.bak"
+    chmod --reference="$CONFIG" -- "$tmp" 2>/dev/null || true
+    mv -f -- "$tmp" "$CONFIG"
+    printf 'Wrote %s (backup: %s.bak)\n' "$CONFIG" "${CONFIG##*/}"
+}
+
+# ------------------------------------------------------------------- commands
+
+cmd_show() {
+    printf '%-8s  %-46s  %-18s  %-10s  %-5s  %s\n' CONNECTOR DESCRIPTION MODE POSITION SCALE RULE
+    local name desc res rr x y sc avail idx out
+    while IFS=$'\037' read -r name desc res rr x y sc avail; do
+        idx="$(match_block "$name" "$desc")"
+        if [[ -n "$idx" ]]; then
+            out="$(block_field "$idx" 4)"
+            out="block $idx  ${out}"
+        else
+            out="(no rule - catch-all applies)"
+        fi
+        printf '%-8s  %-46s  %-18s  %-10s  %-5s  %s\n' \
+            "$name" "$desc" "${res}@$(fmt "$rr")" "${x}x${y}" "$(fmt "$sc" 6)" "$out"
+    done < <(monitors_tsv)
+}
+
+cmd_check() {
+    local -A live_avail=() live_name=()
+    local name desc res rr x y sc avail idx
+    while IFS=$'\037' read -r name desc res rr x y sc avail; do
+        idx="$(match_block "$name" "$desc")"
+        [[ -n "$idx" ]] || continue
+        live_avail[$idx]="$avail"
+        live_name[$idx]="$name"
+    done < <(monitors_tsv)
+
+    local bidx out mode rc=0
+    while IFS=$'\037' read -r bidx _ _ out mode _ _; do
+        if [[ "$out" == "$SENT" || -z "$out" ]]; then
+            printf '  block %-2s  %-50s  %s\n' "$bidx" "(catch-all)" "skipped"
+            continue
+        fi
+        if [[ -z "${live_avail[$bidx]:-}" ]]; then
+            printf '  block %-2s  %-50s  %s\n' "$bidx" "$out" "not connected - unverified"
+            continue
+        fi
+        if [[ "$mode" == "$SENT" ]]; then
+            printf '  block %-2s  %-50s  %s\n' "$bidx" "$out" "OK (${live_name[$bidx]}, no mode set)"
+        elif mode_supported "$mode" "${live_avail[$bidx]}"; then
+            printf '  block %-2s  %-50s  %s\n' "$bidx" "$out" "OK (${live_name[$bidx]}, $mode)"
+        else
+            printf '  block %-2s  %-50s  %s\n' "$bidx" "$out" "UNSUPPORTED MODE: $mode on ${live_name[$bidx]}"
+            rc=1
+        fi
+    done < <(blocks)
+    return $rc
+}
+
+cmd_capture() {
+    local edits="$RUNTMP/edits"; : > "$edits"
+
+    local name desc res rr x y sc avail idx cmode cpos cscale want
+    local unmatched=()
+    while IFS=$'\037' read -r name desc res rr x y sc avail; do
+        idx="$(match_block "$name" "$desc")"
+        if [[ -z "$idx" ]]; then
+            unmatched+=("$name ($desc)")
+            continue
+        fi
+        cmode="$(block_field "$idx" 5)"
+        cpos="$(block_field "$idx" 6)"
+        cscale="$(block_field "$idx" 7)"
+
+        # mode: leave alone when it already describes the live mode (churn guard)
+        if ! mode_matches_live "$cmode" "$res" "$rr"; then
+            want="${res}@$(fmt "$rr")"
+            if mode_supported "$want" "$avail"; then
+                printf '%s\tmode\t%s\n' "$idx" "$want" >> "$edits"
+            else
+                warn "refusing to write unsupported mode $want for $name"
+            fi
+        fi
+
+        want="${x}x${y}"
+        [[ "$cpos" != "$SENT" && "$cpos" != "auto" && "$cpos" != "$want" ]] && \
+            printf '%s\tposition\t%s\n' "$idx" "$want" >> "$edits"
+
+        if [[ "$cscale" != "$SENT" ]]; then
+            want="$(fmt "$sc" 6)"
+            num_eq "$cscale" "$sc" || printf '%s\tscale\t%s\n' "$idx" "$want" >> "$edits"
+        fi
+    done < <(monitors_tsv)
+
+    if (( ${#unmatched[@]} )); then
+        printf 'Connected but governed by no rule (not added - that needs a human decision):\n'
+        printf '  %s\n' "${unmatched[@]}"
+        printf '\n'
+    fi
+
+    write_edits "$edits"
+}
+
+cmd_set() {
+    local selector="${1:-}"; shift || true
+    [[ -n "$selector" ]] || die "set: need a selector"
+    (( $# )) || die "set: need at least one key=value (mode, position, scale)"
+
+    # Resolve the selector against something actually connected.
+    local name desc res rr x y sc avail m_name="" m_desc="" m_avail="" m_res="" m_rr="" m_x="" m_y="" m_sc=""
+    while IFS=$'\037' read -r name desc res rr x y sc avail; do
+        if [[ "$selector" == "$name" ]] || { [[ "$selector" == desc:* ]] && [[ "$desc" == "${selector#desc:}"* ]]; }; then
+            [[ -n "$m_name" ]] && die "selector '$selector' matches more than one connected monitor"
+            m_name="$name"; m_desc="$desc"; m_avail="$avail"
+            m_res="$res"; m_rr="$rr"; m_x="$x"; m_y="$y"; m_sc="$sc"
+        fi
+    done < <(monitors_tsv)
+    [[ -n "$m_name" ]] || die "selector '$selector' matches no connected monitor"
+
+    local new_mode new_pos new_scale
+    new_mode="${m_res}@$(fmt "$m_rr")"
+    new_pos="${m_x}x${m_y}"
+    new_scale="$(fmt "$m_sc" 6)"
+    local kv k v
+    for kv in "$@"; do
+        [[ "$kv" == *=* ]] || die "expected key=value, got '$kv'"
+        k="${kv%%=*}"; v="${kv#*=}"
+        case "$k" in
+            mode)     new_mode="$v"  ;;
+            position) new_pos="$v"   ;;
+            scale)    new_scale="$v" ;;
+            *) die "unknown key '$k' (expected mode, position or scale)" ;;
+        esac
+    done
+
+    mode_supported "$new_mode" "$m_avail" || \
+        die "mode $new_mode is not in availableModes for $m_name - refusing (this is what blacked out the BenQ)"
+
+    local prev="${m_name},${m_res}@${m_rr},${m_x}x${m_y},${m_sc}"
+    local next="${m_name},${new_mode},${new_pos},${new_scale}"
+
+    printf 'Applying live:  %s\n' "$next"
+    hyprctl keyword monitor "$next" >/dev/null
+
+    # The GUI's one genuinely valuable safety feature, reproduced in three lines.
+    local reply
+    if read -r -t "$REVERT_TIMEOUT" -p "Keep this? [y/N] (reverting in ${REVERT_TIMEOUT}s) " reply </dev/tty && [[ "$reply" == [yY]* ]]; then
+        :
+    else
+        printf '\nReverting to %s\n' "$prev"
+        hyprctl keyword monitor "$prev" >/dev/null
+        die "reverted; nothing written"
+    fi
+
+    local idx; idx="$(match_block "$m_name" "$m_desc")"
+    if [[ -z "$idx" ]]; then
+        warn "applied live, but no rule in ${CONFIG##*/} governs $m_name - nothing persisted"
+        return 0
+    fi
+
+    local edits="$RUNTMP/edits"; : > "$edits"
+    [[ "$(block_field "$idx" 5)" != "$SENT" ]] && printf '%s\tmode\t%s\n'     "$idx" "$new_mode"  >> "$edits"
+    [[ "$(block_field "$idx" 6)" != "$SENT" ]] && printf '%s\tposition\t%s\n' "$idx" "$new_pos"   >> "$edits"
+    [[ "$(block_field "$idx" 7)" != "$SENT" ]] && printf '%s\tscale\t%s\n'    "$idx" "$new_scale" >> "$edits"
+    write_edits "$edits"
+}
+
+# ------------------------------------------------------------------- entry point
+
+main() {
+    local cmd="" args=()
+    while (( $# )); do
+        case "$1" in
+            -c|--config)  CONFIG="${2:?--config needs a path}"; shift 2 ;;
+            -n|--dry-run) DRY_RUN=1; shift ;;
+            -y|--yes)     ASSUME_YES=1; shift ;;
+            -h|--help)    usage; exit 0 ;;
+            --)           shift; args+=("$@"); break ;;
+            -*)           die "unknown option: $1" ;;
+            *)            if [[ -z "$cmd" ]]; then cmd="$1"; else args+=("$1"); fi; shift ;;
+        esac
+    done
+
+    [[ -n "$cmd" ]] || { usage; exit 2; }
+    require_tools
+    resolve_config
+    RUNTMP="$(mktemp -d)"
+
+    case "$cmd" in
+        show)    cmd_show ;;
+        check)   cmd_check ;;
+        capture) cmd_capture ;;
+        set)     cmd_set "${args[@]+"${args[@]}"}" ;;
+        *)       die "unknown command: $cmd (try --help)" ;;
+    esac
+}
+
+main "$@"
